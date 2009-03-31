@@ -7,7 +7,7 @@
  *
  * Copyright (C) 2002 Broadcom Corporation
  *
- * $Id: eapol.h,v 9.18.260.1.2.1.20.3 2008/12/31 00:37:15 Exp $
+ * $Id: eapol.h,v 9.18.260.1.2.1.20.4 2009/02/03 01:26:12 Exp $
  */
 
 #ifndef _eapol_h_
@@ -95,7 +95,7 @@ typedef BWL_PRE_PACKED_STRUCT struct {
 	unsigned char replay[EAPOL_WPA_KEY_REPLAY_LEN];	/* Replay Counter */
 	unsigned char nonce[EAPOL_WPA_KEY_NONCE_LEN];	/* Nonce */
 	unsigned char iv[EAPOL_WPA_KEY_IV_LEN];		/* Key IV */
-	unsigned char rsc[DOT11_WPA_KEY_RSC_LEN];	/* Key RSC */
+	unsigned char rsc[EAPOL_WPA_KEY_RSC_LEN];	/* Key RSC */
 	unsigned char id[EAPOL_WPA_KEY_ID_LEN];		/* WPA:Key ID, 802.11i/WPA2: Reserved */
 	unsigned char mic[EAPOL_WPA_KEY_MIC_LEN];	/* Key MIC */
 	unsigned short data_len;			/* Key Data Length */

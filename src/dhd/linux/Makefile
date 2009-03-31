@@ -21,7 +21,7 @@
 # software in any way with any other Broadcom software provided under a license
 # other than the GPL, without Broadcom's express prior written consent.
 #
-# $Id: Makefile,v 1.55.2.6.2.10.12.14 2009/02/20 17:56:01 Exp $
+# $Id: Makefile,v 1.55.2.6.2.10.12.20 2009/03/24 23:07:15 Exp $
 #
 
 # Try a couple of places for LINUXDIR if not specified
@@ -41,9 +41,18 @@ endif
 endif
 endif
 
-LINUXVER := $(shell { cat $(LINUXDIR)/Makefile; \
-	echo "bcm$$$$:;@echo \$$(KERNELRELEASE)"; } | \
-	$(MAKE) --no-print-directory $(if $(ARCH),ARCH=$(ARCH),) -C $(LINUXDIR) -f - bcm$$$$)
+# Derive LINUXVER from LINUXDIR
+MYKERNEL_RELEASE_KEYWORD:="KERNELRELEASE[[:space:]]*=.*kernel.release"
+MYKERNEL_DEFINITION:=$(if \
+  $(shell grep $(MYKERNEL_RELEASE_KEYWORD) $(LINUXDIR)/Makefile 2> /dev/null),\
+  grep $(MYKERNEL_RELEASE_KEYWORD) $(LINUXDIR)/Makefile,\
+  cat $(LINUXDIR)/Makefile)
+
+LINUXVER:=$(shell ($(MYKERNEL_DEFINITION); echo "show_kernel_version_number$$$$:;@echo \$$(KERNELRELEASE)") 2> /dev/null | $(MAKE) --no-print-directory -k -C $(LINUXDIR) MYUNAME="" -f - show_kernel_version_number$$$$ 2> /dev/null)
+
+ifeq ($(LINUXVER),)
+     $(error LINUXVER=$(LINUXVER) is empty)
+endif # LINUXVER
 
 # check if 2.4 kernel or 2.5+ kernel
 BCM_KVER:=$(shell echo $(LINUXVER) | cut -c1-3 | sed 's/2\.[56]/2\.6/')
@@ -67,14 +76,11 @@ DFLAGS :=
 # basic options (defines in DFLAGS, includes in IFLAGS)
 DFLAGS += -DLINUX -DSRCBASE=\"$(SRCBASE)\" -DBCMDRIVER -DBCMDONGLEHOST -DDHDTHREAD -DBCMWPA2
 DFLAGS += -DUNRELEASEDCHIP
-ifeq ($(USE_STOCK_MMC_DRIVER),1)
-	DFLAGS += -DUSE_STOCK_MMC_DRIVER
-endif
 ifeq ($(BCMQT),1)
 	DFLAGS += -DBCMSLTGT -DBCMQT
 endif
 ifeq ($(WLTEST),1)
-	DFLAGS += -DWLTEST -DIOCTL_RESP_TIMEOUT=8000
+	DFLAGS += -DWLTEST -DIOCTL_RESP_TIMEOUT=20000
 	DFLAGS += -DDHD_SPROM
 endif
 
@@ -90,7 +96,7 @@ DFLAGS += -DCONFIG_WIRELESS_EXT
 endif
 
 ifeq ($(CONFIG_MMC_MSM7X00A),y)
-DFLAGS += -Dlinux -DUSE_STOCK_MMC_DRIVER
+DFLAGS += -Dlinux
 DFLAGS += -DDHD_SDALIGN=64 -DMAX_HDR_READ=64 -DDHD_FIRSTREAD=64
 endif
 
@@ -170,7 +176,7 @@ DFLAGS += -DBCMSDIO -DBCMSDIOH_STD
 CFILES += dhd_sdio.c bcmsdh.c bcmsdstd.c bcmsdstd_linux.c bcmsdh_linux.c
 endif
 ifneq ($(findstring -sdmmc-,-$(TARGET)-),)
-DFLAGS += -DBCMSDIO -DDHD_GPL -DBCMLXSDMMC -DBCMPLATFORM_BUS
+DFLAGS += -DBCMSDIO -DDHD_GPL -DBCMLXSDMMC -DBCMPLATFORM_BUS -DSDIO_ISR_THREAD
 CFILES += dhd_sdio.c bcmsdh_sdmmc.c bcmsdh.c bcmsdh_linux.c bcmsdh_sdmmc_linux.c
 endif
 ifneq ($(findstring -sdspi-,$(TARGET)-),)
@@ -188,7 +194,7 @@ ifneq ($(findstring -intc1,$(shell echo $(LINUXVER))),)
 DFLAGS += -DSANDGATE2G
 endif
 
-CFLAGS += -fshort-wchar $(DFLAGS) $(WFLAGS) $(IFLAGS)
+CFLAGS += -fshort-wchar $(DFLAGS) $(WFLAGS) $(IFLAGS) $(CUSTOM_FLAGS)
 
 LDFLAGS := -r
 MODULES := dhd.o

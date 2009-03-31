@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhdu.c,v 1.52.2.10.2.6.16.7 2009/01/08 18:31:54 Exp $
+ * $Id: dhdu.c,v 1.52.2.10.2.6.16.9 2009/03/12 21:33:24 Exp $
  */
 
 /* For backwards compatibility, the absense of the define 'BWL_NO_FILESYSTEM_SUPPORT'
@@ -159,6 +159,8 @@ cmd_t dhd_cmds[] = {
 	"get/set dhd tx dpc thread quantum"},
 	{ "senduptq", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
 	"get/set dhd sendup thread time quantum"},
+	{ "rxflow", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
+	"get/set dhd rx flow control enable flag"},
 	{ "dump", dhd_varstr, DHD_GET_VAR, -1,
 	"dump information"},
 	{ "clearcounts", dhd_var_void, -1, DHD_SET_VAR,

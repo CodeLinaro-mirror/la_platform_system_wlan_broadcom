@@ -4,27 +4,25 @@
  *
  * Copyright (C) 1999-2008, Broadcom Corporation
  * 
- * All Rights Reserved.
- * 
- *         Unless you and Broadcom execute a separate written software license
+ *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2, available at
- * http://www.gnu.org/licenses/old-licenses/gpl-2.0.html (the "GPL"), with the
+ * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
- *      As a special exception, the copyright holders of this software give you
- * permission to link this software with independent modules, regardless of the
- * license terms of these independent modules, and to copy and distribute the
- * resulting executable under terms of your choice, provided that you also meet,
- * for each linked independent module, the terms and conditions of the license
- * of that module. An independent module is a module which is not derived from
- * this software.
  * 
- * THIS SOFTWARE IS OFFERED "AS IS", AND BROADCOM GRANTS NO WARRANTIES OF ANY
- * KIND, EXPRESS OR IMPLIED, BY STATUTE, COMMUNICATION OR OTHERWISE. BROADCOM
- * SPECIFICALLY DISCLAIMS ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS
- * FOR A SPECIFIC PURPOSE OR NONINFRINGEMENT CONCERNING THIS SOFTWARE.
+ *      As a special exception, the copyright holders of this software give you
+ * permission to link this software with independent modules, and to copy and
+ * distribute the resulting executable under terms of your choice, provided that
+ * you also meet, for each linked independent module, the terms and conditions of
+ * the license of that module.  An independent module is a module which is not
+ * derived from this software.  The special exception does not apply to any
+ * modifications of the software.
+ * 
+ *      Notwithstanding the above, under no circumstances may you combine this
+ * software in any way with any other Broadcom software provided under a license
+ * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_linux.c,v 1.65.4.9.2.13.6.22 2009/01/18 00:27:49 Exp $
+ * $Id: dhd_linux.c,v 1.65.4.9.2.13.6.29 2009/02/11 23:00:23 Exp $
  */
 
 #include <typedefs.h>
@@ -231,9 +229,6 @@ static char dhd_version[] = "Dongle Host Driver, version " EPI_VERSION_STR
 
 
 #ifdef CONFIG_WIRELESS_EXT
-#if WIRELESS_EXT < 21
-static
-#endif /* WIRELESS_EXT < 21 */
 struct iw_statistics *dhd_get_wireless_stats(struct net_device *dev);
 #endif /* CONFIG_WIRELESS_EXT */
 
@@ -247,7 +242,7 @@ static int dhd_toe_get(dhd_info_t *dhd, int idx, uint32 *toe_ol);
 static int dhd_toe_set(dhd_info_t *dhd, int idx, uint32 toe_ol);
 #endif /* TOE */
 
-static int iw_wl_host_event(dhd_info_t *dhd, int *ifidx, void *pktdata,
+static int dhd_wl_host_event(dhd_info_t *dhd, int *ifidx, void *pktdata,
 	wl_event_msg_t *event_ptr, void **data_ptr);
 
 int
@@ -445,6 +440,11 @@ dhd_op_if(dhd_if_t *ifp)
 
 	switch (ifp->state) {
 	case WLC_E_IF_ADD:
+		if (ifp->net != NULL) {
+			netif_stop_queue(ifp->net);
+			unregister_netdev(ifp->net);
+			free_netdev(ifp->net);
+		}
 		/* Allocate etherdev, including space for private structure */
 		if (!(ifp->net = alloc_etherdev(0))) {
 			DHD_ERROR(("%s: OOM - alloc_etherdev\n", __FUNCTION__));
@@ -461,9 +461,11 @@ dhd_op_if(dhd_if_t *ifp)
 		}
 		break;
 	case WLC_E_IF_DEL:
-		netif_stop_queue(ifp->net);
-		unregister_netdev(ifp->net);
-		ret = DHD_DEL_IF;
+		if (ifp->net != NULL) {
+			netif_stop_queue(ifp->net);
+			unregister_netdev(ifp->net);
+			ret = DHD_DEL_IF;	/* Make sure the free_netdev() is called */
+		}
 		break;
 	default:
 		DHD_ERROR(("%s: bad op %d\n", __FUNCTION__, ifp->state));
@@ -608,7 +610,7 @@ dhd_start_xmit(struct sk_buff *skb, struct net_device *net)
 
 	ifidx = dhd_net2idx(dhd, net);
 	if (ifidx == DHD_BAD_IF) {
-		DHD_TRACE(("%s: bad ifidx %d\n", __FUNCTION__, ifidx));
+		DHD_ERROR(("%s: bad ifidx %d\n", __FUNCTION__, ifidx));
 		return -ENODEV;
 	}
 
@@ -724,7 +726,7 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt)
 
 		/* Process special event packets and then discard them */
 		if (ntoh16(skb->protocol) == ETHER_TYPE_BRCM)
-			iw_wl_host_event(dhd, &ifidx,
+			dhd_wl_host_event(dhd, &ifidx,
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 24)
 			skb->mac_header,
 #else
@@ -761,17 +763,6 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt)
 #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 0) */
 		}
 	}
-}
-
-void
-dhd_sendup_event(dhd_pub_t *dhdp, void *pkt)
-{
-	dhd_info_t *dhd = (dhd_info_t *)(dhdp->info);
-	int ifidx;
-	wl_event_msg_t event;
-	void *data;
-
-	iw_wl_host_event(dhd, &ifidx, PKTDATA(dhdp->osh, pkt), &event, &data);
 }
 
 void
@@ -1298,8 +1289,8 @@ dhd_open(struct net_device *net)
 
 	ifidx = dhd_net2idx(dhd, net);
 	DHD_TRACE(("%s: ifidx %d\n", __FUNCTION__, ifidx));
-	if (ifidx == DHD_BAD_IF)
-		return -1;
+
+	ASSERT(ifidx == 0);
 
 	/* download image and nvram to the dongle */
 	if (!(dhd_bus_download_firmware(dhd->pub.bus, dhd->pub.osh,
@@ -1362,7 +1353,7 @@ dhd_osl_detach(osl_t *osh)
 }
 
 int
-dhd_add_if(dhd_info_t *dhd, uint ifidx, void *handle, char *name)
+dhd_add_if(dhd_info_t *dhd, uint8 ifidx, void *handle, char *name)
 {
 	dhd_if_t *ifp;
 
@@ -1398,7 +1389,7 @@ dhd_add_if(dhd_info_t *dhd, uint ifidx, void *handle, char *name)
 }
 
 void
-dhd_del_if(dhd_info_t *dhd, uint ifidx)
+dhd_del_if(dhd_info_t *dhd, uint8 ifidx)
 {
 	dhd_if_t *ifp;
 
@@ -1465,6 +1456,14 @@ dhd_attach(osl_t *osh, struct dhd_bus *bus, uint bus_hdrlen)
 		goto fail;
 	}
 
+#ifdef CONFIG_WIRELESS_EXT
+	/* Attach and link in the iw */
+	if (wl_iw_attach(net) != 0) {
+		DHD_ERROR(("wl_iw_attach failed\n"));
+		goto fail;
+	}
+#endif
+
 	/* Set up the watchdog timer */
 	init_timer(&dhd->timer);
 	dhd->timer.data = (ulong)dhd;
@@ -1523,17 +1522,22 @@ dhd_net_attach(dhd_pub_t *dhdp, int ifidx)
 	struct net_device *net;
 	uint8 temp_ethaddr[6] = { 0x00, 0x90, 0x4c, 0x11, 0x22, 0x33 };
 
-	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
+	DHD_TRACE(("%s: ifidx %d\n", __FUNCTION__, ifidx));
 
 	ASSERT(dhd && dhd->iflist[ifidx]);
 	ASSERT(dhd->iflist[ifidx]->net);
 	ASSERT(!dhd->iflist[ifidx]->net->open);
 
-	*temp_ethaddr = ifidx;
 	/* Ok, link into the network layer... */
 	net = dhd->iflist[ifidx]->net;
-	net->open = dhd_open;
-	net->stop = dhd_stop;
+	if (ifidx == 0) {
+		/*
+		 * device functions for the primary interface only
+		 */
+		net->open = dhd_open;
+		net->stop = dhd_stop;
+	} else
+		net->open = net->stop = NULL;
 	net->get_stats = dhd_get_stats;
 	net->do_ioctl = dhd_ioctl_entry;
 	net->hard_start_xmit = dhd_start_xmit;
@@ -1545,9 +1549,9 @@ dhd_net_attach(dhd_pub_t *dhdp, int ifidx)
 #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 24) */
 
 #ifdef CONFIG_WIRELESS_EXT
-#if WIRELESS_EXT < 21
+#if WIRELESS_EXT < 19
 	net->get_wireless_stats = dhd_get_wireless_stats;
-#endif /* WIRELESS_EXT < 21 */
+#endif /* WIRELESS_EXT < 19 */
 #if WIRELESS_EXT > 12
 	net->wireless_handlers = (struct iw_handler_def *) &wl_iw_handler_def;
 #endif /* WIRELESS_EXT > 12 */
@@ -1571,19 +1575,6 @@ fail:
 	return BCME_ERROR;
 }
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
-#define KILL_PROC(pid, sig) \
-{ \
-	struct task_struct *tsk; \
-	tsk = find_task_by_vpid(pid); \
-	send_sig(sig, tsk, 1); \
-}
-#else
-#define KILL_PROC(pid, sig) \
-{ \
-	kill_proc(pid, sig, 1); \
-}
-#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27)) */
 void
 dhd_detach(dhd_pub_t *dhdp)
 {
@@ -1628,6 +1619,11 @@ dhd_detach(dhd_pub_t *dhdp)
 
 		if (dhdp->prot)
 			dhd_prot_detach(dhdp);
+
+#ifdef CONFIG_WIRELESS_EXT
+		/* Attach and link in the iw */
+		wl_iw_detach();
+#endif
 
 		free_netdev(ifp->net);
 		MFREE(dhd->pub.osh, ifp, sizeof(*ifp));
@@ -1867,10 +1863,8 @@ void
 dhd_os_sdunlock_rxq(dhd_pub_t * pub)
 {
 }
+
 #ifdef CONFIG_WIRELESS_EXT
-#if WIRELESS_EXT < 21
-static
-#endif /* WIRELESS_EXT < 21 */
 struct iw_statistics *
 dhd_get_wireless_stats(struct net_device *dev)
 {
@@ -1887,28 +1881,34 @@ dhd_get_wireless_stats(struct net_device *dev)
 #endif /* CONFIG_WIRELESS_EXT */
 
 static int
-iw_wl_host_event(dhd_info_t *dhd, int *ifidx, void *pktdata, wl_event_msg_t *event, void **data_ptr)
+dhd_wl_host_event(dhd_info_t *dhd, int *ifidx, void *pktdata,
+	wl_event_msg_t *event, void **data)
 {
-	int bcmerror;
+	int bcmerror = 0;
 
 	ASSERT(dhd != NULL);
 
-	bcmerror = wl_host_event(dhd, ifidx, pktdata, event, data_ptr);
+	bcmerror = wl_host_event(dhd, ifidx, pktdata, event, data);
 	if (bcmerror != BCME_OK)
 		return (bcmerror);
 
 #ifdef CONFIG_WIRELESS_EXT
 	ASSERT(dhd->iflist[*ifidx] != NULL);
 
-	wl_iw_event(dhd->iflist[*ifidx]->net, event, NULL);
+	wl_iw_event(dhd->iflist[*ifidx]->net, event, *data);
 #endif /* CONFIG_WIRELESS_EXT */
 
+	return (bcmerror);
+}
+
+/* send up locally generated event */
+void
+dhd_sendup_event(dhd_pub_t *dhdp, wl_event_msg_t *event, void *data)
+{
 	switch (ntoh32(event->event_type)) {
 	default:
 		break;
 	}
-
-	return (bcmerror);
 }
 
 static int

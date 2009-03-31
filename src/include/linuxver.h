@@ -22,7 +22,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: linuxver.h,v 13.38.8.1.22.1 2009/01/18 00:25:30 Exp $
+ * $Id: linuxver.h,v 13.38.8.1.22.2 2009/03/19 04:05:38 Exp $
  */
 
 
@@ -430,7 +430,7 @@ pci_restore_state(struct pci_dev *dev, u32 *buffer)
 { \
 	struct task_struct *tsk; \
 	tsk = find_task_by_vpid(pid); \
-	send_sig(sig, tsk, 1); \
+	if (tsk) send_sig(sig, tsk, 1); \
 }
 #else
 #define KILL_PROC(pid, sig) \

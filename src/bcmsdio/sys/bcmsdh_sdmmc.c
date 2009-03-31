@@ -3,27 +3,25 @@
  *
  * Copyright (C) 1999-2008, Broadcom Corporation
  * 
- * All Rights Reserved.
- * 
- *         Unless you and Broadcom execute a separate written software license
+ *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2, available at
- * http://www.gnu.org/licenses/old-licenses/gpl-2.0.html (the "GPL"), with the
+ * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
- *      As a special exception, the copyright holders of this software give you
- * permission to link this software with independent modules, regardless of the
- * license terms of these independent modules, and to copy and distribute the
- * resulting executable under terms of your choice, provided that you also meet,
- * for each linked independent module, the terms and conditions of the license
- * of that module. An independent module is a module which is not derived from
- * this software.
  * 
- * THIS SOFTWARE IS OFFERED "AS IS", AND BROADCOM GRANTS NO WARRANTIES OF ANY
- * KIND, EXPRESS OR IMPLIED, BY STATUTE, COMMUNICATION OR OTHERWISE. BROADCOM
- * SPECIFICALLY DISCLAIMS ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS
- * FOR A SPECIFIC PURPOSE OR NONINFRINGEMENT CONCERNING THIS SOFTWARE.
+ *      As a special exception, the copyright holders of this software give you
+ * permission to link this software with independent modules, and to copy and
+ * distribute the resulting executable under terms of your choice, provided that
+ * you also meet, for each linked independent module, the terms and conditions of
+ * the license of that module.  An independent module is a module which is not
+ * derived from this software.  The special exception does not apply to any
+ * modifications of the software.
+ * 
+ *      Notwithstanding the above, under no circumstances may you combine this
+ * software in any way with any other Broadcom software provided under a license
+ * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdh_sdmmc.c,v 1.1.2.8.6.4 2008/12/24 03:52:33 Exp $
+ * $Id: bcmsdh_sdmmc.c,v 1.1.2.8.6.10 2009/03/24 23:07:13 Exp $
  */
 #include <typedefs.h>
 
@@ -49,10 +47,9 @@ extern void sdio_function_cleanup(void);
 #endif /* BCMSDH_MODULE */
 
 static void IRQHandler(struct sdio_func *func);
-#ifdef USE_STOCK_MMC_DRIVER     /* Define to use unmodified Linux Kernel mmc driver. */
 static void IRQHandlerF2(struct sdio_func *func);
-#endif /* USE_STOCK_MMC_DRIVER */
 static int sdioh_sdmmc_get_cisaddr(sdioh_info_t *sd, uint32 regaddr);
+extern int sdio_reset_comm(struct mmc_card *card);
 
 extern PBCMSDH_SDMMC_INSTANCE gInstance;
 
@@ -70,6 +67,35 @@ uint sd_use_dma = TRUE;
 #define DMA_ALIGN_MASK	0x03
 
 int sdioh_sdmmc_card_regread(sdioh_info_t *sd, int func, uint32 regaddr, int regsize, uint32 *data);
+
+int sdioh_claim_host_and_lock(sdioh_info_t *sd)
+{
+	sdio_claim_host(gInstance->func[0]);
+	gInstance->host_claimed = 1;
+	return SDIOH_API_RC_SUCCESS;
+}
+
+int sdioh_release_host_and_unlock(sdioh_info_t *sd)
+{
+	gInstance->host_claimed = 0;
+	sdio_release_host(gInstance->func[0]);
+	return SDIOH_API_RC_SUCCESS;
+}
+
+
+void SDIO_CLAIM_HOST(uint32 func)
+{
+	if (gInstance->host_claimed == 0) {
+		sdio_claim_host(gInstance->func[func]);
+	}
+}
+
+void SDIO_RELEASE_HOST(uint32 func)
+{
+	if (gInstance->host_claimed == 0) {
+		sdio_release_host(gInstance->func[func]);
+	}
+}
 
 static int
 sdioh_sdmmc_card_enablefuncs(sdioh_info_t *sd)
@@ -97,9 +123,10 @@ sdioh_sdmmc_card_enablefuncs(sdioh_info_t *sd)
 	sd_info(("%s: Card's Common CIS Ptr = 0x%x\n", __FUNCTION__, sd->com_cis_ptr));
 
 	/* Enable Function 1 */
-	sdio_claim_host(gInstance->func[1]);
+	gInstance->host_claimed = 0;
+	SDIO_CLAIM_HOST(1);
 	err_ret = sdio_enable_func(gInstance->func[1]);
-	sdio_release_host(gInstance->func[1]);
+	SDIO_RELEASE_HOST(1);
 	if (err_ret) {
 		sd_err(("bcmsdh_sdmmc: Failed to enable F1 Err: 0x%08x", err_ret));
 	}
@@ -143,7 +170,7 @@ sdioh_attach(osl_t *osh, void *bar0, uint irq)
 	gInstance->sd = sd;
 
 	/* Claim host controller */
-	sdio_claim_host(gInstance->func[1]);
+	SDIO_CLAIM_HOST(1);
 
 	sd->client_block_size[1] = 64;
 	err_ret = sdio_set_block_size(gInstance->func[1], 64);
@@ -152,10 +179,11 @@ sdioh_attach(osl_t *osh, void *bar0, uint irq)
 	}
 
 	/* Release host controller F1 */
-	sdio_release_host(gInstance->func[1]);
+	SDIO_RELEASE_HOST(1);
+
 	if (gInstance->func[2]) {
 		/* Claim host controller F2 */
-		sdio_claim_host(gInstance->func[2]);
+		SDIO_CLAIM_HOST(2);
 
 		sd->client_block_size[2] = sd_f2_blocksize;
 		err_ret = sdio_set_block_size(gInstance->func[2], sd_f2_blocksize);
@@ -164,20 +192,11 @@ sdioh_attach(osl_t *osh, void *bar0, uint irq)
 				sd_f2_blocksize));
 		}
 
-#ifdef USE_STOCK_MMC_DRIVER
-		err_ret = sdio_claim_irq(gInstance->func[2], IRQHandlerF2);
-#endif /* USE_STOCK_MMC_DRIVER */
-
 		/* Release host controller F2 */
-		sdio_release_host(gInstance->func[2]);
+		SDIO_RELEASE_HOST(2);
 	}
 
 	sdioh_sdmmc_card_enablefuncs(sd);
-
-	/* register and unmask irq */
-	sdio_claim_host(gInstance->func[1]);
-	err_ret = sdio_claim_irq(gInstance->func[1], IRQHandler);
-	sdio_release_host(gInstance->func[1]);
 
 	sd_trace(("%s: Done\n", __FUNCTION__));
 	return sd;
@@ -190,6 +209,16 @@ sdioh_detach(osl_t *osh, sdioh_info_t *sd)
 	sd_trace(("%s\n", __FUNCTION__));
 
 	if (sd) {
+
+		/* Disable Function 2 */
+		SDIO_CLAIM_HOST(2);
+		sdio_disable_func(gInstance->func[2]);
+		SDIO_RELEASE_HOST(2);
+
+		/* Disable Function 1 */
+		SDIO_CLAIM_HOST(1);
+		sdio_disable_func(gInstance->func[1]);
+		SDIO_RELEASE_HOST(1);
 
 		/* deregister irq */
 		sdioh_sdmmc_osfree(sd);
@@ -204,9 +233,26 @@ extern SDIOH_API_RC
 sdioh_interrupt_register(sdioh_info_t *sd, sdioh_cb_fn_t fn, void *argh)
 {
 	sd_trace(("%s: Entering\n", __FUNCTION__));
+	if (fn == NULL) {
+		sd_err(("%s: interrupt handler is NULL, not registering\n", __FUNCTION__));
+		return SDIOH_API_RC_FAIL;
+	}
 	sd->intr_handler = fn;
 	sd->intr_handler_arg = argh;
 	sd->intr_handler_valid = TRUE;
+
+	/* register and unmask irq */
+	if (gInstance->func[2]) {
+		SDIO_CLAIM_HOST(2);
+		sdio_claim_irq(gInstance->func[2], IRQHandlerF2);
+		SDIO_RELEASE_HOST(2);
+	}
+
+	if (gInstance->func[1]) {
+		SDIO_CLAIM_HOST(1);
+		sdio_claim_irq(gInstance->func[1], IRQHandler);
+		SDIO_RELEASE_HOST(1);
+	}
 	return SDIOH_API_RC_SUCCESS;
 }
 
@@ -214,6 +260,22 @@ extern SDIOH_API_RC
 sdioh_interrupt_deregister(sdioh_info_t *sd)
 {
 	sd_trace(("%s: Entering\n", __FUNCTION__));
+
+	if (gInstance->func[1]) {
+		/* register and unmask irq */
+		SDIO_CLAIM_HOST(1);
+		sdio_release_irq(gInstance->func[1]);
+		SDIO_RELEASE_HOST(1);
+	}
+
+	if (gInstance->func[2]) {
+		/* Claim host controller F2 */
+		SDIO_CLAIM_HOST(2);
+		sdio_release_irq(gInstance->func[2]);
+		/* Release host controller F2 */
+		SDIO_RELEASE_HOST(2);
+	}
+
 	sd->intr_handler_valid = FALSE;
 	sd->intr_handler = NULL;
 	sd->intr_handler_arg = NULL;
@@ -632,7 +694,7 @@ sdioh_request_byte(sdioh_info_t *sd, uint rw, uint func, uint regaddr, uint8 *by
 			 */
 			if (regaddr == SDIOD_CCCR_IOEN) {
 				if (gInstance->func[2]) {
-					sdio_claim_host(gInstance->func[2]);
+					SDIO_CLAIM_HOST(2);
 					if (*byte & SDIO_FUNC_ENABLE_2) {
 						/* Enable Function 2 */
 						err_ret = sdio_enable_func(gInstance->func[2]);
@@ -648,25 +710,25 @@ sdioh_request_byte(sdioh_info_t *sd, uint rw, uint func, uint regaddr, uint8 *by
 								err_ret));
 						}
 					}
-					sdio_release_host(gInstance->func[2]);
+					SDIO_RELEASE_HOST(2);
 				}
 			} else if (regaddr < 0xF0) {
 				sd_err(("bcmsdh_sdmmc: F0 Wr:0x%02x: write disallowed\n", regaddr));
 			} else {
 				/* Claim host controller, perform F0 write, and release */
-				sdio_claim_host(gInstance->func[func]);
+				SDIO_CLAIM_HOST(func);
 				sdio_f0_writeb(gInstance->func[func], *byte, regaddr, &err_ret);
-				sdio_release_host(gInstance->func[func]);
+				SDIO_RELEASE_HOST(func);
 			}
 		} else {
 			/* Claim host controller, perform Fn write, and release */
-			sdio_claim_host(gInstance->func[func]);
+			SDIO_CLAIM_HOST(func);
 			sdio_writeb(gInstance->func[func], *byte, regaddr, &err_ret);
-			sdio_release_host(gInstance->func[func]);
+			SDIO_RELEASE_HOST(func);
 		}
 	} else { /* CMD52 Read */
 		/* Claim host controller, perform Fn read, and release */
-		sdio_claim_host(gInstance->func[func]);
+		SDIO_CLAIM_HOST(func);
 
 		if (func == 0) {
 			*byte = sdio_f0_readb(gInstance->func[func], regaddr, &err_ret);
@@ -674,7 +736,7 @@ sdioh_request_byte(sdioh_info_t *sd, uint rw, uint func, uint regaddr, uint8 *by
 			*byte = sdio_readb(gInstance->func[func], regaddr, &err_ret);
 		}
 
-		sdio_release_host(gInstance->func[func]);
+		SDIO_RELEASE_HOST(func);
 	}
 
 	if (err_ret) {
@@ -700,7 +762,7 @@ sdioh_request_word(sdioh_info_t *sd, uint cmd_type, uint rw, uint func, uint add
 	         __FUNCTION__, cmd_type, rw, func, addr, nbytes));
 
 	/* Claim host controller */
-	sdio_claim_host(gInstance->func[func]);
+	SDIO_CLAIM_HOST(func);
 
 	if(rw) { /* CMD52 Write */
 		if (nbytes == 4) {
@@ -721,7 +783,7 @@ sdioh_request_word(sdioh_info_t *sd, uint cmd_type, uint rw, uint func, uint add
 	}
 
 	/* Release host controller */
-	sdio_release_host(gInstance->func[func]);
+	SDIO_RELEASE_HOST(func);
 
 	if (err_ret) {
 		sd_err(("bcmsdh_sdmmc: Failed to %s word, Err: 0x%08x",
@@ -746,7 +808,7 @@ sdioh_request_packet(sdioh_info_t *sd, uint fix_inc, uint write, uint func,
 	ASSERT(pkt);
 
 	/* Claim host controller */
-	sdio_claim_host(gInstance->func[func]);
+	SDIO_CLAIM_HOST(func);
 	for (pnext = pkt; pnext; pnext = PKTNEXT(sd->osh, pnext)) {
 		uint pkt_len = PKTLEN(sd->osh, pnext);
 		pkt_len += 3;
@@ -804,7 +866,7 @@ sdioh_request_packet(sdioh_info_t *sd, uint fix_inc, uint write, uint func,
 	}
 
 	/* Release host controller */
-	sdio_release_host(gInstance->func[func]);
+	SDIO_RELEASE_HOST(func);
 
 	sd_trace(("%s: Exit\n", __FUNCTION__));
 	return ((err_ret == 0) ? SDIOH_API_RC_SUCCESS : SDIOH_API_RC_FAIL);
@@ -838,6 +900,7 @@ sdioh_request_buffer(sdioh_info_t *sd, uint pio_dma, uint fix_inc, uint write, u
 		if (!(mypkt = PKTGET(sd->osh, buflen_u, write ? TRUE : FALSE))) {
 			sd_err(("%s: PKTGET failed: len %d\n",
 			           __FUNCTION__, buflen_u));
+			return SDIOH_API_RC_FAIL;
 		}
 
 		/* For a write, copy the buffer data into the packet. */
@@ -864,6 +927,7 @@ sdioh_request_buffer(sdioh_info_t *sd, uint pio_dma, uint fix_inc, uint write, u
 		if (!(mypkt = PKTGET(sd->osh, PKTLEN(sd->osh, pkt), write ? TRUE : FALSE))) {
 			sd_err(("%s: PKTGET failed: len %d\n",
 			           __FUNCTION__, PKTLEN(sd->osh, pkt)));
+			return SDIOH_API_RC_FAIL;
 		}
 
 		/* For a write, copy the buffer data into the packet. */
@@ -897,15 +961,6 @@ sdioh_abort(sdioh_info_t *sd, uint func)
 {
 	sd_trace(("%s: Enter\n", __FUNCTION__));
 
-	/* Claim host controller */
-	sdio_claim_host(gInstance->func[func]);
-
-#ifndef USE_STOCK_MMC_DRIVER
-	sdio_abort(gInstance->func[func]);
-#endif /* USE_STOCK_MMC_DRIVER */
-
-	/* Release host controller */
-	sdio_release_host(gInstance->func[func]);
 
 	sd_trace(("%s: Exit\n", __FUNCTION__));
 	return SDIOH_API_RC_SUCCESS;
@@ -966,23 +1021,24 @@ static void IRQHandler(struct sdio_func *func)
 	sdioh_info_t *sd;
 
 	sd_trace(("bcmsdh_sdmmc: ***IRQHandler\n"));
-
 	sd = gInstance->sd;
 
 	ASSERT(sd != NULL);
-
+	gInstance->host_claimed = 1;
 	if (sd->client_intr_enabled && sd->use_client_ints) {
 		sd->intrcount++;
 		ASSERT(sd->intr_handler);
 		ASSERT(sd->intr_handler_arg);
 		(sd->intr_handler)(sd->intr_handler_arg);
 	} else {
-		sd_trace(("%s: Not ready for intr: enabled %d, handler %p\n",
+		sd_err(("bcmsdh_sdmmc: ***IRQHandler\n"));
+
+		sd_err(("%s: Not ready for intr: enabled %d, handler %p\n",
 		        __FUNCTION__, sd->client_intr_enabled, sd->intr_handler));
 	}
+	gInstance->host_claimed = 0;
 }
 
-#ifdef USE_STOCK_MMC_DRIVER
 /* bcmsdh_sdmmc interrupt handler for F2 (dummy handler) */
 static void IRQHandlerF2(struct sdio_func *func)
 {
@@ -994,7 +1050,6 @@ static void IRQHandlerF2(struct sdio_func *func)
 
 	ASSERT(sd != NULL);
 }
-#endif /* USE_STOCK_MMC_DRIVER */
 
 #ifdef NOTUSED
 /* Write client card reg */
@@ -1022,3 +1077,93 @@ sdioh_sdmmc_card_regwrite(sdioh_info_t *sd, int func, uint32 regaddr, int regsiz
 	return SUCCESS;
 }
 #endif /* NOTUSED */
+
+
+void
+sdioh_start(int stage)
+{
+	int ret;
+	sdioh_info_t *sd = gInstance->sd;
+
+	/* Need to do this stages as we can't enable the interrupt till
+		downloading of the firmware is complete, other wise polling
+		sdio access will come in way
+	*/
+	if (gInstance->func[0]) {
+		if (stage == 0) {
+
+			/* Since the power to the chip is killed, we will have
+				re enumerate the device again. Set the block size
+				and enable the fucntion 1 for in preparation for
+				downloading the code
+			*/
+			/* sdio_reset_comm() - has been fixed in latest kernel/msm.git for Linux
+			   2.6.27. The implementation prior to that is buggy, and needs broadcom's
+			   patch for it
+			*/
+			if ((ret = sdio_reset_comm(gInstance->func[0]->card)))
+				sd_err(("%s Failed, error = %d\n", __FUNCTION__, ret));
+			else {
+				sd->num_funcs = 2;
+				sd->sd_blockmode = TRUE;
+				sd->use_client_ints = TRUE;
+				sd->client_block_size[0] = 64;
+
+				/* Claim host controller */
+				SDIO_CLAIM_HOST(1);
+
+				sd->client_block_size[1] = 64;
+				if (sdio_set_block_size(gInstance->func[1], 64)) {
+					sd_err(("bcmsdh_sdmmc: Failed to set F1 blocksize\n"));
+				}
+
+				/* Release host controller F1 */
+				SDIO_RELEASE_HOST(1);
+
+				if (gInstance->func[2]) {
+					/* Claim host controller F2 */
+					SDIO_CLAIM_HOST(2);
+
+					sd->client_block_size[2] = sd_f2_blocksize;
+					if (sdio_set_block_size(gInstance->func[2],
+						sd_f2_blocksize)) {
+						sd_err(("bcmsdh_sdmmc: Failed to set F2 "
+							"blocksize to %d\n", sd_f2_blocksize));
+					}
+
+					/* Release host controller F2 */
+					SDIO_RELEASE_HOST(2);
+				}
+
+				sdioh_sdmmc_card_enablefuncs(sd);
+			}
+		}
+		else if (stage == 1) {
+			SDIO_CLAIM_HOST(0);
+			sdio_claim_irq(gInstance->func[2], IRQHandlerF2);
+			sdio_claim_irq(gInstance->func[1], IRQHandler);
+			SDIO_RELEASE_HOST(0);
+		}
+	}
+	else
+		sd_err(("%s Failed\n", __FUNCTION__));
+}
+
+void
+sdioh_stop(void)
+{
+	/* MSM7201A Android sdio stack has bug with interrupt
+		So internaly within SDIO stack they are polling
+		which cause issue when device is turned off. So
+		unregister interrupt with SDIO stack to stop the
+		polling
+	*/
+	if (gInstance->func[0]) {
+		SDIO_CLAIM_HOST(0);
+		sdio_release_irq(gInstance->func[1]);
+		sdio_release_irq(gInstance->func[2]);
+		SDIO_RELEASE_HOST(0);
+	}
+	else
+		sd_err(("%s Failed\n", __FUNCTION__));
+}

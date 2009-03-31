@@ -22,7 +22,7 @@
 # software in any way with any other Broadcom software provided under a license
 # other than the GPL, without Broadcom's express prior written consent.
 #
-# $Id: GNUmakefile,v 1.9.24.4.16.4 2008/12/20 01:35:34 Exp $
+# $Id: GNUmakefile,v 1.9.24.4.16.5 2009/03/03 08:51:47 Exp $
 
 SRCBASE = ../..
 
@@ -61,7 +61,7 @@ ifneq ($(findstring x86,$(TARGETARCH)),x86)
 endif
 
 # extra warnings
-CFLAGS += -Wextra
+CFLAGS += -Wextra $(CUSTOM_FLAGS)
 
 vpath %.c $(SRCBASE)/shared
 

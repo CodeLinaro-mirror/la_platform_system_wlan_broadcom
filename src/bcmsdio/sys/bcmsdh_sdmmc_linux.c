@@ -3,27 +3,25 @@
  *
  * Copyright (C) 1999-2008, Broadcom Corporation
  * 
- * All Rights Reserved.
- * 
- *         Unless you and Broadcom execute a separate written software license
+ *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2, available at
- * http://www.gnu.org/licenses/old-licenses/gpl-2.0.html (the "GPL"), with the
+ * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
- *      As a special exception, the copyright holders of this software give you
- * permission to link this software with independent modules, regardless of the
- * license terms of these independent modules, and to copy and distribute the
- * resulting executable under terms of your choice, provided that you also meet,
- * for each linked independent module, the terms and conditions of the license
- * of that module. An independent module is a module which is not derived from
- * this software.
  * 
- * THIS SOFTWARE IS OFFERED "AS IS", AND BROADCOM GRANTS NO WARRANTIES OF ANY
- * KIND, EXPRESS OR IMPLIED, BY STATUTE, COMMUNICATION OR OTHERWISE. BROADCOM
- * SPECIFICALLY DISCLAIMS ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS
- * FOR A SPECIFIC PURPOSE OR NONINFRINGEMENT CONCERNING THIS SOFTWARE.
+ *      As a special exception, the copyright holders of this software give you
+ * permission to link this software with independent modules, and to copy and
+ * distribute the resulting executable under terms of your choice, provided that
+ * you also meet, for each linked independent module, the terms and conditions of
+ * the license of that module.  An independent module is a module which is not
+ * derived from this software.  The special exception does not apply to any
+ * modifications of the software.
+ * 
+ *      Notwithstanding the above, under no circumstances may you combine this
+ * software in any way with any other Broadcom software provided under a license
+ * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdh_sdmmc_linux.c,v 1.1.2.5.20.3 2009/01/18 18:18:20 Exp $
+ * $Id: bcmsdh_sdmmc_linux.c,v 1.1.2.5.20.5 2009/03/03 08:55:39 Exp $
  */
 
 #include <typedefs.h>
@@ -69,6 +67,7 @@ PBCMSDH_SDMMC_INSTANCE gInstance;
 #define BCMSDH_SDMMC_MAX_DEVICES 1
 
 extern int bcmsdh_probe(struct device *dev);
+extern int bcmsdh_remove(struct device *dev);
 struct device sdmmc_dev;
 
 static int bcmsdh_sdmmc_probe(struct sdio_func *func,
@@ -108,6 +107,11 @@ static void bcmsdh_sdmmc_remove(struct sdio_func *func)
 	sd_info(("sdio_vendor: 0x%04x\n", func->vendor));
 	sd_info(("sdio_device: 0x%04x\n", func->device));
 	sd_info(("Function#: 0x%04x\n", func->num));
+
+	if (func->num == 2) {
+		sd_trace(("F2 found, calling bcmsdh_probe...\n"));
+		bcmsdh_remove(&sdmmc_dev);
+	}
 }
 
 
@@ -235,45 +239,10 @@ int sdio_function_init(void)
 extern int bcmsdh_remove(struct device *dev);
 void sdio_function_cleanup(void)
 {
-	int err_ret;
-
-	bcmsdh_remove(&sdmmc_dev);
-
-	sd_trace(("bcmsdh_sdmmc: %s Enter\n", __FUNCTION__));
-
-	if (gInstance->func[1]) {
-		/* Disable Interrupt */
-		sdio_claim_host(gInstance->func[1]);
-		err_ret = sdio_release_irq(gInstance->func[1]);
-		if (err_ret) {
-			sd_err(("bcmsdh_sdmmc: Failed release of F1 IRQ, Err: 0x%08x", err_ret));
-		}
-
-		err_ret = sdio_disable_func(gInstance->func[1]);
-		sdio_release_host(gInstance->func[1]);
-		if (err_ret) {
-			sd_err(("bcmsdh_sdmmc: Failed to disable F1, Err: 0x%08x", err_ret));
-		}
-	}
-
-	/* Disable Function 2 */
-	if (gInstance->func[2]) {
-		sdio_claim_host(gInstance->func[2]);
-		err_ret = sdio_release_irq(gInstance->func[2]);
-		if (err_ret) {
-			sd_err(("bcmsdh_sdmmc: Failed to release IRQ for F2, Err: 0x%08x",
-				err_ret));
-		}
-		err_ret = sdio_disable_func(gInstance->func[2]);
-		sdio_release_host(gInstance->func[2]);
-		if (err_ret) {
-			sd_err(("bcmsdh_sdmmc: Failed to disable F2, Err: 0x%08x", err_ret));
-		}
-	}
-
-	if (gInstance) {
-		kfree(gInstance);
-	}
+	sd_trace(("%s Enter\n", __FUNCTION__));
 
 	sdio_unregister_driver(&bcmsdh_sdmmc_driver);
+
+	if (gInstance)
+		kfree(gInstance);
 }

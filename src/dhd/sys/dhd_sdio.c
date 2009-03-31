@@ -3,27 +3,25 @@
  *
  * Copyright (C) 1999-2008, Broadcom Corporation
  * 
- * All Rights Reserved.
- * 
- *         Unless you and Broadcom execute a separate written software license
+ *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2, available at
- * http://www.gnu.org/licenses/old-licenses/gpl-2.0.html (the "GPL"), with the
+ * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
- *      As a special exception, the copyright holders of this software give you
- * permission to link this software with independent modules, regardless of the
- * license terms of these independent modules, and to copy and distribute the
- * resulting executable under terms of your choice, provided that you also meet,
- * for each linked independent module, the terms and conditions of the license
- * of that module. An independent module is a module which is not derived from
- * this software.
  * 
- * THIS SOFTWARE IS OFFERED "AS IS", AND BROADCOM GRANTS NO WARRANTIES OF ANY
- * KIND, EXPRESS OR IMPLIED, BY STATUTE, COMMUNICATION OR OTHERWISE. BROADCOM
- * SPECIFICALLY DISCLAIMS ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS
- * FOR A SPECIFIC PURPOSE OR NONINFRINGEMENT CONCERNING THIS SOFTWARE.
+ *      As a special exception, the copyright holders of this software give you
+ * permission to link this software with independent modules, and to copy and
+ * distribute the resulting executable under terms of your choice, provided that
+ * you also meet, for each linked independent module, the terms and conditions of
+ * the license of that module.  An independent module is a module which is not
+ * derived from this software.  The special exception does not apply to any
+ * modifications of the software.
+ * 
+ *      Notwithstanding the above, under no circumstances may you combine this
+ * software in any way with any other Broadcom software provided under a license
+ * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_sdio.c,v 1.157.2.27.2.36.4.24 2009/01/16 02:39:00 Exp $
+ * $Id: dhd_sdio.c,v 1.157.2.27.2.36.4.39 2009/03/24 22:37:18 Exp $
  */
 
 #include <typedefs.h>
@@ -75,6 +73,7 @@
 #endif /* defined(CONFIG_MACH_SANDGATE2G) */
 
 #define DHD_TXBOUND	20	/* Default for max tx frames in one scheduling */
+
 #define DHD_TXMINMAX	1	/* Max tx frames if rx still pending */
 
 #define MEMBLOCK    2048 /* Block size used for downloading of dongle image */
@@ -112,13 +111,14 @@
 #if !ISPOWEROF2(MAX_HDR_READ)
 #error MAX_HDR_READ is not a power of 2!
 #endif
+
 #define MAX_RX_DATASZ	2048
 
 /* Maximum milliseconds to wait for F2 to come up */
 #define DHD_WAIT_F2RDY	4000
 
 /* Bump up limit on waiting for HT to account for first startup;
- * if the image is doing a CRC calcuation before programming the PMU
+ * if the image is doing a CRC calculation before programming the PMU
  * for HT availability, it could take a couple hundred ms more, so
  * max out at a half second (500000us).
  */
@@ -218,6 +218,9 @@ typedef struct dhd_bus {
 	uint32		sd_rxchain; /* If bcmsdh api accepts PKT chains */
 	bool		use_rxchain; /* If dhd should use PKT chains */
 	bool		sleeping; /* Is SDIO bus sleeping? */
+	bool		rxflow_enable;	/* Is the rx flow control mechanism enable */
+	bool		rxflow;			/* Is rx flow control on */
+	uint		prev_rxlim_hit;	/* Is the previous rx limit exceeded (per dpc schedule) */
 	bool		alp_only; /* Don't use HT clock (ALP only) */
 	/* Field to decide if rx of control frames happen in rxbuf or lb-pool */
 	bool		usebufpool;
@@ -289,7 +292,7 @@ uint dhd_txbound;
 uint dhd_rxbound;
 uint dhd_txminmax = DHD_TXMINMAX;
 
-/* overrride the RAM size if possible */
+/* override the RAM size if possible */
 #define DONGLE_MIN_MEMSIZE (128 *1024)
 int dhd_dongle_memsize;
 
@@ -849,6 +852,8 @@ dhdsdio_txpkt(dhd_bus_t *bus, void *pkt, uint chan, bool free_pkt)
 		} else {
 			PKTPUSH(osh, pkt, pad);
 			frame = (uint8*)PKTDATA(osh, pkt);
+
+			ASSERT((pad + SDPCM_HDRLEN) <= (int) PKTLEN(osh, pkt));
 			bzero(frame, pad + SDPCM_HDRLEN);
 		}
 	}
@@ -1155,10 +1160,8 @@ dhd_bus_txctl(struct dhd_bus *bus, uchar *msg, uint msglen)
 	uint retries = 0;
 	bcmsdh_info_t *sdh = bus->sdh;
 	uint8 doff = 0;
-	int ret = 0;
+	int ret = -1;
 	int i;
-	uint16 pad;
-
 
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
 
@@ -1183,7 +1186,7 @@ dhd_bus_txctl(struct dhd_bus *bus, uchar *msg, uint msglen)
 
 	/* Round send length to next SDIO block */
 	if (bus->roundup && bus->blocksize && (len > bus->blocksize)) {
-		pad = bus->blocksize - (len % bus->blocksize);
+		uint16 pad = bus->blocksize - (len % bus->blocksize);
 		if ((pad <= bus->roundup) && (pad < bus->blocksize))
 			len += pad;
 	} else if (len % DHD_SDALIGN) {
@@ -1195,6 +1198,11 @@ dhd_bus_txctl(struct dhd_bus *bus, uchar *msg, uint msglen)
 		len = ROUNDUP(len, ALIGNMENT);
 
 	ASSERT(ISALIGNED((uintptr)frame, 2));
+
+#ifdef BCMLXSDMMC
+	/* Claim SD Host Controller and retain lock. */
+	bcmsdh_claim_host_and_lock(sdh);
+#endif /* BCMLXSDMMC */
 
 	/* Need to lock here to protect txseq and SDIO tx calls */
 	dhd_os_sdlock(bus->dhd);
@@ -1260,6 +1268,10 @@ dhd_bus_txctl(struct dhd_bus *bus, uchar *msg, uint msglen)
 	}
 
 	dhd_os_sdunlock(bus->dhd);
+#ifdef BCMLXSDMMC
+	/* Release SD Host Controller and unlock. */
+	bcmsdh_release_host_and_unlock(bus->sdh);
+#endif /* BCMLXSDMMC */
 
 	if (ret)
 		bus->dhd->tx_ctlerrs++;
@@ -1298,7 +1310,9 @@ dhd_bus_rxctl(struct dhd_bus *bus, uchar *msg, uint msglen)
 	} else if (pending == TRUE) {
 		DHD_CTL(("%s: cancelled\n", __FUNCTION__));
 		return -ERESTARTSYS;
-	} else DHD_CTL(("%s: resumed for unknown reason?\n", __FUNCTION__));
+	} else {
+		DHD_CTL(("%s: resumed for unknown reason?\n", __FUNCTION__));
+	}
 
 	if (rxlen)
 		bus->dhd->rx_ctlpkts++;
@@ -1636,7 +1650,7 @@ dhdsdio_doiovar(dhd_bus_t *bus, const bcm_iovar_t *vi, uint32 actionid, const ch
 {
 	int bcmerror = 0;
 	int32 int_val = 0;
-	bool bool_val;
+	bool bool_val = 0;
 
 	DHD_TRACE(("%s: Enter, action %d name %s params %p plen %d arg %p len %d val_size %d\n",
 	           __FUNCTION__, actionid, name, params, plen, arg, len, val_size));
@@ -2070,6 +2084,10 @@ exit:
 	}
 
 	dhd_os_sdunlock(bus->dhd);
+
+	if (actionid == IOV_SVAL(IOV_DEVRESET) && bool_val == FALSE)
+		dhd_preinit_ioctls((dhd_pub_t *) bus->dhd);
+
 	return bcmerror;
 }
 
@@ -2333,6 +2351,7 @@ void
 dhd_bus_stop(struct dhd_bus *bus, bool enforce_mutex)
 {
 	osl_t *osh = bus->dhd->osh;
+	uint32 local_hostintmask;
 	uint8 saveclk;
 	uint retries;
 	int err;
@@ -2347,9 +2366,9 @@ dhd_bus_stop(struct dhd_bus *bus, bool enforce_mutex)
 	/* Enable clock for device interrupts */
 	dhdsdio_clkctl(bus, CLK_AVAIL, FALSE);
 
-	/* Disable and clear interrupts at the chip level also */
+	/* Disable interrupts at the chip level also */
 	W_SDREG(0, &bus->regs->hostintmask, retries);
-	W_SDREG(bus->hostintmask, &bus->regs->intstatus, retries);
+	local_hostintmask = bus->hostintmask;
 	bus->hostintmask = 0;
 
 	/* Change our idea of bus state */
@@ -2369,6 +2388,9 @@ dhd_bus_stop(struct dhd_bus *bus, bool enforce_mutex)
 	DHD_INTR(("%s: disable SDIO interrupts\n", __FUNCTION__));
 	bcmsdh_intr_disable(bus->sdh);
 	bcmsdh_cfg_write(bus->sdh, SDIO_FUNC_0, SDIOD_CCCR_IOEN, SDIO_FUNC_ENABLE_1, NULL);
+
+	/* Clear any pending interrupts now that F2 is disabled */
+	W_SDREG(local_hostintmask, &bus->regs->intstatus, retries);
 
 	/* Turn off the backplane clock (only) */
 	dhdsdio_clkctl(bus, CLK_SDONLY, FALSE);
@@ -2451,7 +2473,6 @@ dhd_bus_init(dhd_pub_t *dhdp, bool enforce_mutex)
 	retries = 0;
 
 	DHD_INFO(("%s: enable 0x%02x, ready 0x%02x\n", __FUNCTION__, enable, ready));
-
 
 	/* If F2 successfully enabled, set core and enable interrupts */
 	if (ready == enable) {
@@ -2709,7 +2730,7 @@ dhdsdio_rxglom(dhd_bus_t *bus, uint8 rxseq)
 				break;
 			}
 			if (sublen % DHD_SDALIGN) {
-				DHD_ERROR(("%s: sublen %d not a multiple of %d\n",
+				DHD_GLOM(("%s: sublen %d not a multiple of %d\n",
 				           __FUNCTION__, sublen, DHD_SDALIGN));
 				usechain = FALSE;
 			}
@@ -3063,6 +3084,7 @@ dhdsdio_readframes(dhd_bus_t *bus, uint maxframes, bool *finished)
 	bool len_consistent; /* Result of comparing readahead len and len from hw-hdr */
 	uint8 *rxbuf;
 	int ifidx = 0;
+	uint rxcount = 0; /* Total frames read */
 
 #if defined(DHD_DEBUG) || defined(SDTEST)
 	bool sdtest = FALSE;	/* To limit message spew from test mode */
@@ -3607,20 +3629,20 @@ deliver:
 		dhd_rx_frame(bus->dhd, ifidx, pkt, 1);
 		dhd_os_sdlock(bus->dhd);
 	}
+	 rxcount = maxframes - rxleft;
 #ifdef DHD_DEBUG
 	/* Message if we hit the limit */
 	if (!rxleft && !sdtest)
 		DHD_ERROR(("%s: hit rx limit of %d frames\n", __FUNCTION__, maxframes));
 	else
 #endif /* DHD_DEBUG */
-	DHD_DATA(("%s: processed %d frames\n", __FUNCTION__, (maxframes - rxleft)));
-
-	/* Back off rxseq if awaiting rtx, upate rx_seq */
+	DHD_DATA(("%s: processed %d frames\n", __FUNCTION__, rxcount));
+	/* Back off rxseq if awaiting rtx, update rx_seq */
 	if (bus->rxskip)
 		rxseq--;
 	bus->rx_seq = rxseq;
 
-	return (maxframes - rxleft);
+	return rxcount;
 }
 
 static uint32
@@ -3890,7 +3912,26 @@ clkwait:
 bool
 dhd_bus_dpc(struct dhd_bus *bus)
 {
+#ifdef SDIO_ISR_THREAD
+	bool resched;
+
+#ifdef BCMLXSDMMC
+	/* Claim SD Host Controller and retain lock. */
+	bcmsdh_claim_host_and_lock(bus->sdh);
+#endif /* BCMLXSDMMC */
+
+	/* Call the DPC directly. */
+	DHD_TRACE(("Calling dhdsdio_dpc() from %s\n", __FUNCTION__));
+	resched = dhdsdio_dpc(bus);
+
+#ifdef BCMLXSDMMC
+	/* Release SD Host Controller and unlock. */
+	bcmsdh_release_host_and_unlock(bus->sdh);
+#endif /* BCMLXSDMMC */
+	return resched;
+#else
 	return dhdsdio_dpc(bus);
+#endif /* SDIO_ISR_THREAD */
 }
 
 void
@@ -3922,8 +3963,13 @@ dhdsdio_isr(void *arg)
 	bcmsdh_intr_disable(sdh);
 	bus->intdis = TRUE;
 
+#if defined(SDIO_ISR_THREAD)
+	DHD_TRACE(("Calling dhdsdio_dpc() from %s\n", __FUNCTION__));
+	while (dhdsdio_dpc(bus));
+#else
 	bus->dpc_sched = TRUE;
 	dhd_sched_dpc(bus->dhd);
+#endif 
 
 }
 
@@ -4178,9 +4224,17 @@ dhd_bus_watchdog(dhd_pub_t *dhdp)
 
 	bus = dhdp->bus;
 
+	if (bus->dhd->dongle_reset)
+		return FALSE;
+
 	/* Ignore the timer if simulating bus down */
 	if (bus->sleeping)
 		return FALSE;
+
+#ifdef BCMLXSDMMC
+	/* Claim SD Host Controller and retain lock. */
+	bcmsdh_claim_host_and_lock(bus->sdh);
+#endif /* BCMLXSDMMC */
 
 	dhd_os_sdlock(bus->dhd);
 
@@ -4242,6 +4296,11 @@ dhd_bus_watchdog(dhd_pub_t *dhdp)
 
 	dhd_os_sdunlock(bus->dhd);
 
+#ifdef BCMLXSDMMC
+	/* Release SD Host Controller and unlock. */
+	bcmsdh_release_host_and_unlock(bus->sdh);
+#endif /* BCMLXSDMMC */
+
 	return bus->ipend;
 }
 
@@ -4298,7 +4357,7 @@ dhdsdio_probe(uint16 venid, uint16 devid, uint16 bus_no, uint16 slot,
 	/* Init global variables at run-time, not as part of the declaration.
 	 * This is required to support init/de-init of the driver. Initialization
 	 * of globals as part of the declaration results in non-deterministic
-	 * behaviour since the value of the globals may be different on the
+	 * behavior since the value of the globals may be different on the
 	 * first time that the driver is initialized vs subsequent initializations.
 	 */
 	dhd_txbound = DHD_TXBOUND;
@@ -4445,7 +4504,7 @@ dhdsdio_probe_attach(struct dhd_bus *bus, osl_t *osh, void *sdh, void *regsva,
 #ifdef DHD_DEBUG
 	printf("F1 signature read @0x18000000=0x%4x\n",
 	   bcmsdh_reg_read(bus->sdh, SI_ENUM_BASE, 4));
-#endif 
+#endif /* DHD_DEBUG */
 
 
 	/* Force PLL off until si_attach() programs PLL control regs */
@@ -4518,9 +4577,6 @@ dhdsdio_probe_attach(struct dhd_bus *bus, osl_t *osh, void *sdh, void *regsva,
 		goto fail;
 	}
 
-	/* Let the layers below dhd know the chipid and chiprev for
-	 * controlling sw WAR's for hw PR's
-	 */
 	bcmsdh_chipinfo(sdh, bus->sih->chip, bus->sih->chiprev);
 
 	if (!dhdsdio_chipmatch((uint16)bus->sih->chip)) {
@@ -4618,6 +4674,8 @@ dhdsdio_probe_init(dhd_bus_t *bus, osl_t *osh, void *sdh)
 
 	bus->dhd->busstate = DHD_BUS_DOWN;
 	bus->sleeping = FALSE;
+	bus->rxflow = FALSE;
+	bus->prev_rxlim_hit = 0;
 
 
 	/* Done with backplane-dependent accesses, can drop clock... */
@@ -4680,10 +4738,13 @@ bool
 dhd_bus_download_firmware(struct dhd_bus *bus, osl_t *osh,
                           char *firmware_path, char *nvram_path)
 {
+	bool ret;
 	bus->firmware_path = firmware_path;
 	bus->nvram_path = nvram_path;
 
-	return dhdsdio_download_firmware(bus, osh, bus->sdh);
+	ret = dhdsdio_download_firmware(bus, osh, bus->sdh);
+
+	return ret;
 }
 
 static bool
@@ -4716,6 +4777,9 @@ dhdsdio_release(dhd_bus_t *bus, osl_t *osh)
 		}
 
 		dhdsdio_release_dongle(bus, osh);
+
+		/* De-register interrupt handler */
+		bcmsdh_intr_dereg(bus->sdh);
 
 		MFREE(osh, bus, sizeof(dhd_bus_t));
 	}
@@ -4931,6 +4995,19 @@ process_nvram_vars(char *varbuf, uint len)
 	return buf_len;
 }
 
+/* 
+	EXAMPLE: nvram_array
+	nvram_arry format:
+	name=value
+	Use carriage return at the end of each assignment, and an empty string with
+	carriage return at the end of array.
+
+	For example:
+	unsigned char  nvram_array[] = {"name1=value1\n", "name2=value2\n", "\n"};
+	Hex values start with 0x, and mac addr format: xx:xx:xx:xx:xx:xx.
+
+	Search "EXAMPLE: nvram_array" to see how the array is activated.
+*/
 
 void
 dhd_bus_set_nvram_params(struct dhd_bus * bus, const char *nvram_params)
@@ -5061,6 +5138,10 @@ _dhdsdio_download_firmware(struct dhd_bus *bus)
 		goto err;
 	}
 
+	/* EXAMPLE: nvram_array */
+	/* If a valid nvram_arry is specified as above, it can be passed down to dongle */
+	/* dhd_bus_set_nvram_params(bus, (char *)&nvram_array); */
+
 	/* External nvram takes precedence if specified */
 	if (dhdsdio_download_nvram(bus)) {
 		DHD_ERROR(("%s: dongle nvram file download failed\n", __FUNCTION__));
@@ -5113,4 +5194,10 @@ void *
 dhd_bus_txq(struct dhd_bus *bus)
 {
 	return &bus->txq;
+}
+
+uint
+dhd_bus_hdrlen(struct dhd_bus *bus)
+{
+	return SDPCM_HDRLEN;
 }
