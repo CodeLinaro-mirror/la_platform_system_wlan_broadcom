@@ -1,11 +1,11 @@
 /*
  * SDIO access interface for drivers - linux specific (pci only)
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdh_linux.c,v 1.42.10.11.4.3 2008/12/17 04:22:21 Exp $
+ * $Id: bcmsdh_linux.c,v 1.42.10.11.4.5 2009/04/14 00:52:26 Exp $
  */
 
 /**
@@ -93,8 +93,8 @@ bcmsdh_chipmatch(uint16 vendor, uint16 device)
 	if (device == BCM27XX_SDIOH_ID && vendor == VENDOR_BROADCOM) {
 		return (TRUE);
 	}
-	/* Check for BRCM SDHCI Standard host controller */
-	if (device == SDHCI_FPGA_ID && vendor == VENDOR_BROADCOM) {
+	/* Check for BRCM Standard host controller */
+	if (device == SDIOH_FPGA_ID && vendor == VENDOR_BROADCOM) {
 		return (TRUE);
 	}
 	/* Check for TI PCIxx21 Standard host controller */
@@ -128,7 +128,7 @@ bcmsdh_chipmatch(uint16 vendor, uint16 device)
 
 #if defined(BCMPLATFORM_BUS)
 #if defined(BCMLXSDMMC)
-/* forward declaraions */
+/* forward declarations */
 int bcmsdh_probe(struct device *dev);
 int bcmsdh_remove(struct device *dev);
 
@@ -136,7 +136,7 @@ EXPORT_SYMBOL(bcmsdh_probe);
 EXPORT_SYMBOL(bcmsdh_remove);
 
 #else
-/* forward declaraions */
+/* forward declarations */
 static int __devinit bcmsdh_probe(struct device *dev);
 static int __devexit bcmsdh_remove(struct device *dev);
 #endif /* BCMLXSDMMC */
@@ -280,7 +280,7 @@ int bcmsdh_remove(struct device *dev)
 #else /* BCMPLATFORM_BUS */
 
 #if !defined(BCMLXSDMMC)
-/* forward declaraions for PCI probe and remove functions. */
+/* forward declarations for PCI probe and remove functions. */
 static int __devinit bcmsdh_pci_probe(struct pci_dev *pdev, const struct pci_device_id *ent);
 static void __devexit bcmsdh_pci_remove(struct pci_dev *pdev);
 
@@ -299,7 +299,6 @@ static struct pci_device_id bcmsdh_pci_devid[] __devinitdata = {
 	{ 0, }
 };
 MODULE_DEVICE_TABLE(pci, bcmsdh_pci_devid);
-
 
 /**
  * SDIO Host Controller pci driver info

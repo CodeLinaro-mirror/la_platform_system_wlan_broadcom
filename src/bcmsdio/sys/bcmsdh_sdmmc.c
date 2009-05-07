@@ -1,11 +1,11 @@
 /*
  * BCMSDH Function Driver for the native SDIO/MMC driver in the Linux Kernel
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdh_sdmmc.c,v 1.1.2.8.6.10 2009/03/24 23:07:13 Exp $
+ * $Id: bcmsdh_sdmmc.c,v 1.1.2.8.6.16 2009/04/17 05:22:09 Exp $
  */
 #include <typedefs.h>
 
@@ -1078,9 +1078,8 @@ sdioh_sdmmc_card_regwrite(sdioh_info_t *sd, int func, uint32 regaddr, int regsiz
 }
 #endif /* NOTUSED */
 
-
-void
-sdioh_start(int stage)
+int
+sdioh_start(sdioh_info_t *si, int stage)
 {
 	int ret;
 	sdioh_info_t *sd = gInstance->sd;
@@ -1090,8 +1089,7 @@ sdioh_start(int stage)
 		sdio access will come in way
 	*/
 	if (gInstance->func[0]) {
-		if (stage == 0) {
-
+			if (stage == 0) {
 			/* Since the power to the chip is killed, we will have
 				re enumerate the device again. Set the block size
 				and enable the fucntion 1 for in preparation for
@@ -1110,7 +1108,7 @@ sdioh_start(int stage)
 				sd->client_block_size[0] = 64;
 
 				/* Claim host controller */
-				SDIO_CLAIM_HOST(1);
+				sdio_claim_host(gInstance->func[1]);
 
 				sd->client_block_size[1] = 64;
 				if (sdio_set_block_size(gInstance->func[1], 64)) {
@@ -1118,11 +1116,11 @@ sdioh_start(int stage)
 				}
 
 				/* Release host controller F1 */
-				SDIO_RELEASE_HOST(1);
+				sdio_release_host(gInstance->func[1]);
 
 				if (gInstance->func[2]) {
 					/* Claim host controller F2 */
-					SDIO_CLAIM_HOST(2);
+					sdio_claim_host(gInstance->func[2]);
 
 					sd->client_block_size[2] = sd_f2_blocksize;
 					if (sdio_set_block_size(gInstance->func[2],
@@ -1132,26 +1130,29 @@ sdioh_start(int stage)
 					}
 
 					/* Release host controller F2 */
-					SDIO_RELEASE_HOST(2);
+					sdio_release_host(gInstance->func[2]);
 				}
 
 				sdioh_sdmmc_card_enablefuncs(sd);
 			}
-		}
-		else if (stage == 1) {
-			SDIO_CLAIM_HOST(0);
+		} else {
+			sdio_claim_host(gInstance->func[0]);
 			sdio_claim_irq(gInstance->func[2], IRQHandlerF2);
 			sdio_claim_irq(gInstance->func[1], IRQHandler);
-			SDIO_RELEASE_HOST(0);
+			sdio_release_host(gInstance->func[0]);
+
 		}
 	}
 	else
 		sd_err(("%s Failed\n", __FUNCTION__));
+
+	return (0);
 }
 
-void
-sdioh_stop(void)
+int
+sdioh_stop(sdioh_info_t *si)
 {
+
 	/* MSM7201A Android sdio stack has bug with interrupt
 		So internaly within SDIO stack they are polling
 		which cause issue when device is turned off. So
@@ -1159,11 +1160,12 @@ sdioh_stop(void)
 		polling
 	*/
 	if (gInstance->func[0]) {
-		SDIO_CLAIM_HOST(0);
+		sdio_claim_host(gInstance->func[0]);
 		sdio_release_irq(gInstance->func[1]);
 		sdio_release_irq(gInstance->func[2]);
-		SDIO_RELEASE_HOST(0);
+		sdio_release_host(gInstance->func[0]);
 	}
 	else
 		sd_err(("%s Failed\n", __FUNCTION__));
+	return (0);
 }

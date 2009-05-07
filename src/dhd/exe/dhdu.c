@@ -1,11 +1,11 @@
 /*
  * Common code for dhd utility, hacked from wl utility
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhdu.c,v 1.52.2.10.2.6.16.9 2009/03/12 21:33:24 Exp $
+ * $Id: dhdu.c,v 1.52.2.10.2.6.16.10 2009/04/28 00:12:25 Exp $
  */
 
 /* For backwards compatibility, the absense of the define 'BWL_NO_FILESYSTEM_SUPPORT'
@@ -147,20 +147,6 @@ cmd_t dhd_cmds[] = {
 	"get/set maximum number of rx frames per scheduling"},
 	{ "txminmax", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
 	"get/set maximum number of tx frames per scheduling while rx frames outstanding"},
-	{ "dpcprio", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
-	"get/set dhd dpc thread priority"},
-	{ "rxdpcprio", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
-	"get/set dhd rx dpc thread priority"},
-	{ "sendupprio", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
-	"get/set dhd sendup thread priority"},
-	{ "watchdogprio", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
-	"get/set dhd watchdog thread priority"},
-	{ "dpctq", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
-	"get/set dhd tx dpc thread quantum"},
-	{ "senduptq", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
-	"get/set dhd sendup thread time quantum"},
-	{ "rxflow", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
-	"get/set dhd rx flow control enable flag"},
 	{ "dump", dhd_varstr, DHD_GET_VAR, -1,
 	"dump information"},
 	{ "clearcounts", dhd_var_void, -1, DHD_SET_VAR,

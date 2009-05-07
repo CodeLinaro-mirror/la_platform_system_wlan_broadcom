@@ -2,11 +2,11 @@
  * Broadcom Dongle Host Driver (DHD), Linux-specific network interface
  * Basically selected code segments from usb-cdc.c and usb-rndis.c
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -22,7 +22,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_linux.c,v 1.65.4.9.2.13.6.29 2009/02/11 23:00:23 Exp $
+ * $Id: dhd_linux.c,v 1.65.4.9.2.13.6.35 2009/04/30 00:02:55 Exp $
  */
 
 #include <typedefs.h>
@@ -124,6 +124,12 @@ typedef struct dhd_info {
 	struct ether_addr macvalue;
 	atomic_t pend_8021x_cnt;
 } dhd_info_t;
+
+/* Definitions to provide path to the firmware and nvram
+*  example nvram_path[MOD_PARAM_PATHLEN]="/projects/wlan/nvram.txt"
+*/
+char firmware_path[MOD_PARAM_PATHLEN];
+char nvram_path[MOD_PARAM_PATHLEN];
 
 /* load firmware and/or nvram values from the filesystem */
 module_param_string(firmware_path, firmware_path, MOD_PARAM_PATHLEN, 0);
@@ -1263,16 +1269,6 @@ dhd_stop(struct net_device *net)
 	dhd->pub.up = 0;
 	netif_stop_queue(net);
 
-	/* Stop the protocol module */
-	dhd_prot_stop(&dhd->pub);
-
-	/* Stop the bus module */
-	dhd_bus_stop(dhd->pub.bus, TRUE);
-
-	/* Clear the watchdog timer */
-	del_timer(&dhd->timer);
-	dhd->wd_timer_valid = FALSE;
-
 	OLD_MOD_DEC_USE_COUNT;
 	return 0;
 }
@@ -1280,7 +1276,6 @@ dhd_stop(struct net_device *net)
 static int
 dhd_open(struct net_device *net)
 {
-	int ret;
 	dhd_info_t *dhd = (dhd_info_t *)net->priv;
 #ifdef TOE
 	uint32 toe_ol;
@@ -1292,33 +1287,9 @@ dhd_open(struct net_device *net)
 
 	ASSERT(ifidx == 0);
 
-	/* download image and nvram to the dongle */
-	if (!(dhd_bus_download_firmware(dhd->pub.bus, dhd->pub.osh,
-	                                firmware_path, nvram_path))) {
-		DHD_ERROR(("%s: dhdsdio_probe_download failed. firmware = %s nvram = %s\n",
-		           __FUNCTION__, firmware_path, nvram_path));
-		return -1;
-	}
+	/* try to bring up bus */
+	dhd_bus_start(&dhd->pub);
 
-	/* Start the watchdog timer */
-	dhd->pub.tickcnt = 0;
-	dhd_os_wd_timer(&dhd->pub, dhd_watchdog_ms);
-
-	/* Bring up the bus */
-	if ((ret = dhd_bus_init(&dhd->pub, TRUE)) != 0)
-		return ret;
-
-	atomic_set(&dhd->pend_8021x_cnt, 0);
-
-	/* If bus is not ready, can't come up */
-	if (dhd->pub.busstate != DHD_BUS_DATA) {
-		del_timer(&dhd->timer);
-		dhd->wd_timer_valid = FALSE;
-		return -ENODEV;
-	}
-
-	/* Bus is ready, do any protocol initialization */
-	dhd_prot_init(&dhd->pub);
 	memcpy(net->dev_addr, dhd->pub.mac.octet, ETHER_ADDR_LEN);
 
 #ifdef TOE
@@ -1515,6 +1486,53 @@ fail:
 	return NULL;
 }
 
+
+int
+dhd_bus_start(dhd_pub_t *dhdp)
+{
+	int ret = -1;
+	dhd_info_t *dhd = (dhd_info_t*)dhdp->info;
+
+	ASSERT(dhd);
+
+	DHD_TRACE(("%s: \n", __FUNCTION__));
+
+	/* try to download image and nvram to the dongle */
+	if  (dhd->pub.busstate == DHD_BUS_DOWN) {
+		if (!(dhd_bus_download_firmware(dhd->pub.bus, dhd->pub.osh,
+		                                fw_path, nv_path))) {
+			DHD_ERROR(("%s: dhdsdio_probe_download failed. firmware = %s nvram = %s\n",
+			           __FUNCTION__, fw_path, nv_path));
+			return -1;
+		}
+	}
+
+	/* Start the watchdog timer */
+	dhd->pub.tickcnt = 0;
+	dhd_os_wd_timer(&dhd->pub, dhd_watchdog_ms);
+
+	/* Bring up the bus */
+	if ((ret = dhd_bus_init(&dhd->pub, TRUE)) != 0) {
+		DHD_ERROR(("%s, dhd_bus_init failed %d\n", __FUNCTION__, ret));
+		return ret;
+	}
+
+	atomic_set(&dhd->pend_8021x_cnt, 0);
+
+	/* If bus is not ready, can't come up */
+	if (dhd->pub.busstate != DHD_BUS_DATA) {
+		del_timer(&dhd->timer);
+		dhd->wd_timer_valid = FALSE;
+		DHD_ERROR(("%s failed bus is not ready\n", __FUNCTION__));
+		return -ENODEV;
+	}
+
+	/* Bus is ready, do any protocol initialization */
+	dhd_prot_init(&dhd->pub);
+
+	return 0;
+}
+
 int
 dhd_net_attach(dhd_pub_t *dhdp, int ifidx)
 {
@@ -1568,11 +1586,40 @@ dhd_net_attach(dhd_pub_t *dhdp, int ifidx)
 
 	printf("%s: Broadcom Dongle Host Driver\n", net->name);
 
+	/* updates firmware nvram path if it was provided as module paramters */
+	if ((firmware_path != NULL) && (firmware_path[0] != '\0'))
+		strcpy(fw_path, firmware_path);
+	if ((nvram_path != NULL) && (nvram_path[0] != '\0'))
+		strcpy(nv_path, nvram_path);
+
+	/* if firmware path present try to download and bring up bus */
+	if (dhd_bus_start(dhdp) != 0) {
+		DHD_TRACE(("%s: warning : check if firmware was provided\n", __FUNCTION__));
+	}
+
 	return 0;
 
 fail:
 	net->open = NULL;
 	return BCME_ERROR;
+}
+
+void
+dhd_bus_detach(dhd_pub_t *dhdp)
+{
+	dhd_info_t *dhd = (dhd_info_t *)dhdp->info;
+
+	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
+
+	/* Stop the protocol module */
+	dhd_prot_stop(&dhd->pub);
+
+	/* Stop the bus module */
+	dhd_bus_stop(dhd->pub.bus, TRUE);
+
+	/* Clear the watchdog timer */
+	del_timer(&dhd->timer);
+	dhd->wd_timer_valid = FALSE;
 }
 
 void
@@ -1597,7 +1644,6 @@ dhd_detach(dhd_pub_t *dhdp)
 			unregister_netdev(ifp->net);
 		}
 
-
 		if (dhd->watchdog_pid >= 0)
 		{
 			KILL_PROC(dhd->watchdog_pid, SIGTERM);
@@ -1616,6 +1662,8 @@ dhd_detach(dhd_pub_t *dhdp)
 			KILL_PROC(dhd->sysioc_pid, SIGTERM);
 			wait_for_completion(&dhd->sysioc_exited);
 		}
+
+		dhd_bus_detach(dhdp);
 
 		if (dhdp->prot)
 			dhd_prot_detach(dhdp);
@@ -1937,4 +1985,23 @@ dhd_wait_pend8021x(struct net_device *dev)
 		pend = dhd_get_pend_8021x_cnt(dhd);
 	}
 	return pend;
+}
+int
+dhd_dev_reset(struct net_device *dev, uint8 flag)
+{
+	dhd_info_t *dhd = (dhd_info_t *)dev->priv;
+
+	dhd_bus_devreset(&dhd->pub, flag);
+
+	DHD_ERROR(("%s:  WLAN OFF DONE\n", __FUNCTION__));
+
+	return 1;
+}
+
+void
+dhd_dev_init_ioctl(struct net_device *dev)
+{
+	dhd_info_t *dhd = (dhd_info_t *)dev->priv;
+
+	dhd_preinit_ioctls(&dhd->pub);
 }

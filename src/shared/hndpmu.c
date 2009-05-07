@@ -2,11 +2,11 @@
  * Misc utility routines for accessing PMU corerev specific features
  * of the SiliconBackplane-based Broadcom chips.
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -22,7 +22,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: hndpmu.c,v 1.95.2.17.4.13.4.8 2009/01/22 00:00:07 Exp $
+ * $Id: hndpmu.c,v 1.95.2.17.4.13.4.10 2009/04/29 20:48:26 Exp $
  */
 
 #include <typedefs.h>
@@ -39,7 +39,6 @@
 #define	PMU_ERROR(args)
 
 #define	PMU_MSG(args)
-
 
 
 /* SDIO Pad drive strength to select value mappings */

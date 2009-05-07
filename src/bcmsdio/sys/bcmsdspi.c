@@ -1,11 +1,11 @@
 /*
  * Broadcom BCMSDH to SPI Protocol Conversion Layer
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdspi.c,v 1.14.4.2.4.4.20.1 2008/12/17 04:59:50 Exp $
+ * $Id: bcmsdspi.c,v 1.14.4.2.4.4.20.3 2009/04/13 18:54:43 Exp $
  */
 
 #include <typedefs.h>
@@ -695,6 +695,17 @@ sdioh_abort(sdioh_info_t *sd, uint fnum)
 	return ret;
 }
 
+int
+sdioh_start(sdioh_info_t *sd, int stage)
+{
+	return SUCCESS;
+}
+
+int
+sdioh_stop(sdioh_info_t *sd)
+{
+	return SUCCESS;
+}
 
 
 /*
@@ -1387,9 +1398,9 @@ sdspi_cmd_issue(sdioh_info_t *sd, bool use_dma, uint32 cmd, uint32 arg,
 				recv_crc = spi_rspbuf[i+j] << 8 | spi_rspbuf[i+j+1];
 				dat_crc = sdspi_crc16((uint8 *)data, datalen);
 				if (dat_crc != recv_crc) {
-					sd_err(("%s: Incorrect data CRC: expected 0x%04x," \
-						"received 0x%04x\n",
-						__FUNCTION__, dat_crc, recv_crc));
+					sd_err(("%s: Incorrect data CRC: expected 0x%04x, "
+					        "received 0x%04x\n",
+					        __FUNCTION__, dat_crc, recv_crc));
 				}
 			}
 		}
@@ -1540,7 +1551,8 @@ sdioh_sdio_reset(sdioh_info_t *si)
 #define CRC7_POLYNOM	0x09
 #define CRC7_CRCHIGHBIT	0x40
 
-static uint8 sdspi_crc7(unsigned char* p, uint32 len) {
+static uint8 sdspi_crc7(unsigned char* p, uint32 len)
+{
 	uint8 c, j, bit, crc = 0;
 	uint32 i;
 
@@ -1563,7 +1575,8 @@ static uint8 sdspi_crc7(unsigned char* p, uint32 len) {
 #define CRC16_POLYNOM	0x1021
 #define CRC16_CRCHIGHBIT	0x8000
 
-static uint16 sdspi_crc16(unsigned char* p, uint32 len) {
+static uint16 sdspi_crc16(unsigned char* p, uint32 len)
+{
 	uint32 i;
 	uint16 j, c, bit;
 	uint16 crc = 0;

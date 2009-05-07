@@ -1,11 +1,11 @@
 /*
  * Linux Wireless Extensions support
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: wl_iw.c,v 1.51.4.9.2.8.6.33 2009/03/12 17:56:57 Exp $
+ * $Id: wl_iw.c,v 1.51.4.9.2.8.6.44 2009/04/17 06:09:57 Exp $
  */
 
 
@@ -53,18 +53,22 @@ typedef const struct si_pub  si_t;
 
 #include <linux/rtnetlink.h>
 
-#define WL_IW_USE_ISCAN 	1
+#define WL_IW_USE_ISCAN  1
+#define ENABLE_ACTIVE_PASSIVE_SCAN_SUPPRESS  1
 
 #define WL_IW_IOCTL_CALL(func_call) \
 	do {				\
 		func_call;		\
 	} while (0)
 
+static int		g_onoff = G_WLAN_SET_ON;
+
 extern bool wl_iw_conn_status_str(uint32 event_type, uint32 status,
 	uint32 reason, char* stringBuf, uint buflen);
-static int dev_dhd_ioctl(struct net_device *dev, int cmd, void *arg, int len);
-extern void sdioh_start(int);
-extern void sdioh_stop(void);
+#include <bcmsdbus.h>
+extern void dhd_customer_gpio_wlan_reset(bool onoff);
+extern uint dhd_dev_reset(struct net_device *dev, uint8 flag);
+extern void dhd_dev_init_ioctl(struct net_device *dev);
 
 uint wl_msg_level = WL_ERROR_VAL;
 
@@ -100,10 +104,7 @@ extern int dhd_wait_pend8021x(struct net_device *dev);
 #endif 
 
 static void *g_scan = NULL;
-#define G_SCAN_RESULTS 8*1024
-#define WE_ADD_EVENT_FIX	0x80
 static uint g_scan_specified_ssid;
-
 
 static wlc_ssid_t g_ssid;
 
@@ -153,7 +154,7 @@ typedef struct iscan_info {
 } iscan_info_t;
 iscan_info_t *g_iscan = NULL;
 static void wl_iw_timerfunc(ulong data);
-static void wl_iw_event_mask(struct net_device *dev, int set);
+static void wl_iw_set_event_mask(struct net_device *dev);
 static int
 wl_iw_iscan(iscan_info_t *iscan, wlc_ssid_t *ssid, uint16 action);
 #endif 
@@ -230,38 +231,7 @@ dev_wlc_ioctl(
 	return ret;
 }
 
-static int
-dev_dhd_ioctl(
-	struct net_device *dev,
-	int cmd,
-	void *arg,
-	int len
-)
-{
-	struct ifreq ifr;
-	dhd_ioctl_t ioc;
-	mm_segment_t fs;
-	int ret;
 
-	memset(&ioc, 0, sizeof(ioc));
-	ioc.cmd = cmd;
-	ioc.buf = arg;
-	ioc.len = len;
-	ioc.driver = DHD_IOCTL_MAGIC;
-
-	strcpy(ifr.ifr_name, dev->name);
-	ifr.ifr_data = (caddr_t) &ioc;
-
-	
-	dev_open(dev);
-
-	fs = get_fs();
-	set_fs(get_ds());
-	ret = dev->do_ioctl(dev, &ifr, SIOCDEVPRIVATE);
-	set_fs(fs);
-
-	return ret;
-}
 
 
 
@@ -500,13 +470,15 @@ wl_iw_get_link_speed(
 	char *extra
 )
 {
-	int link_speed;
-	int error;
+	int error = 0;
 	char *p = extra;
+	static int link_speed;
 
-	error = dev_wlc_ioctl(dev, WLC_GET_RATE, &link_speed, sizeof(link_speed));
-
-	link_speed *= 500000;
+	
+	if (g_onoff == G_WLAN_SET_ON) {
+		error = dev_wlc_ioctl(dev, WLC_GET_RATE, &link_speed, sizeof(link_speed));
+		link_speed *= 500000;
+	}
 
 	p += snprintf(p, MAX_WX_STRING, "LinkSpeed %d", link_speed/1000000);
 
@@ -523,23 +495,27 @@ wl_iw_get_rssi(
 	char *extra
 )
 {
-	int rssi;
-	int error;
+	static int rssi = 0;
+	int error = 0;
 	wlc_ssid_t ssid;
 	char *p = extra;
-	char ssidbuf[SSID_FMT_BUF_LEN];
+	static char ssidbuf[SSID_FMT_BUF_LEN];
 	scb_val_t scb_val;
 
 	scb_val.val = 0;
-	error = dev_wlc_ioctl(dev, WLC_GET_RSSI, &scb_val, sizeof(scb_val_t));
 
-	rssi = dtoh32(scb_val.val);
-	error = dev_wlc_ioctl(dev, WLC_GET_SSID, &ssid, sizeof(ssid));
+	if (g_onoff == G_WLAN_SET_ON) {
+		error = dev_wlc_ioctl(dev, WLC_GET_RSSI, &scb_val, sizeof(scb_val_t));
+		rssi = dtoh32(scb_val.val);
 
-	ssid.SSID_len = dtoh32(ssid.SSID_len);
+		error = dev_wlc_ioctl(dev, WLC_GET_SSID, &ssid, sizeof(ssid));
 
-	if (!ssid.SSID_len)
+		ssid.SSID_len = dtoh32(ssid.SSID_len);
+	}
+
+	if (!ssid.SSID_len) {
 		return 0;
+	}
 
 	wl_format_ssid(ssidbuf, ssid.SSID, dtoh32(ssid.SSID_len));
 	p += snprintf(p, MAX_WX_STRING, "%s rssi %d ", ssidbuf, rssi);
@@ -548,56 +524,61 @@ wl_iw_get_rssi(
 	return error;
 }
 
-struct wl_ctrl {
-	struct timer_list *timer;
-	struct net_device *dev;
-	long sysioc_pid;
-	struct semaphore sysioc_sem;
-	struct completion sysioc_exited;
-};
+static int
+wl_iw_send_priv_event(
+	struct net_device *dev,
+	char *flag
+)
+{
+	union iwreq_data wrqu;
+	char extra[IW_CUSTOM_MAX + 1];
+	int cmd;
 
-int g_onoff = 0;
+	cmd = IWEVCUSTOM;
+	memset(&wrqu, 0, sizeof(wrqu));
+	if (strlen(flag) > sizeof(extra))
+		return -1;
+
+	strcpy(extra, flag);
+	wrqu.data.length = strlen(extra);
+	wireless_send_event(dev, cmd, &wrqu, extra);
+	WL_TRACE(("Send IWEVCUSTOM Event as %s\n", extra));
+
+	return 0;
+}
 
 static int
-_wl_control_sysioc_thread(void *data)
+_wl_control_sysioc_thread_wl_off(void *data)
 {
 	struct wl_ctrl *wl_ctl = (struct wl_ctrl *)data;
-	char buffer[20];
-	int len, onoff = 1;
 
 	DAEMONIZE("wlcontrol_sysioc");
 
 	WL_TRACE(("%s Entered\n", __FUNCTION__));
 
-	while (down_interruptible(&wl_ctl->sysioc_sem) == 0) {
+	while (down_interruptible(&wl_ctl->timer_sem) == 0) {
 
-		WL_TRACE(("%s Turning off wifi dev = 0x%x\n", __FUNCTION__,
-			(unsigned int)wl_ctl->dev));
+		WL_TRACE(("%s Turning off wifi dev\n", __FUNCTION__));
 
-		len = strlen("devreset") + 1;
-		strcpy(buffer, "devreset");
-		memcpy(&buffer[len], &onoff, sizeof(onoff));
+		g_onoff = G_WLAN_SET_OFF;
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
-		rtnl_lock();
-#endif
-		
-		dev_dhd_ioctl(wl_ctl->dev, DHD_SET_VAR, buffer, len + sizeof(onoff));
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
-		rtnl_unlock();
+#if defined(WL_IW_USE_ISCAN)
+		g_iscan->iscan_state = ISCAN_STATE_IDLE;
 #endif
 
-		
-		
-		
+		dhd_dev_reset(wl_ctl->dev, 1);
 
-		
+#if defined(BCMLXSDMMC)
+		sdioh_stop(NULL);
+#endif
 
-		g_onoff = 1;
+		dhd_customer_gpio_wlan_reset(G_WLAN_SET_OFF);
+
+		wl_iw_send_priv_event(wl_ctl->dev, "STOP");
 
 		break;
 	}
+
 	WL_TRACE(("%s Exited\n", __FUNCTION__));
 
 	complete_and_exit(&wl_ctl->sysioc_exited, 0);
@@ -613,68 +594,78 @@ wl_iw_stop_timerfunc(ulong data)
 
 	del_timer(wl_ctl->timer);
 
-	up(&wl_ctl->sysioc_sem);
+	up(&wl_ctl->timer_sem);
 }
 
 static int
-wl_iw_control_wl(
+wl_iw_control_wl_off(
 	struct net_device *dev,
-	struct iw_request_info *info,
-	union iwreq_data *wrqu,
-	char *extra,
-	int onoff
+	struct iw_request_info *info
 )
 {
-	char buffer[20];
+	int ret = 0;
+	static struct wl_ctrl ctl;
 	static struct timer_list timer;
-	int len, ret = 0;
-	static struct wl_ctrl wl_ctl;
 
-	WL_TRACE(("%s -- onoff = %d, dev = 0x%x\n", __FUNCTION__, onoff, (unsigned int)dev));
+	WL_TRACE(("Enter %s\n", __FUNCTION__));
 
-	if (onoff)
-	{
-		
-		
-		wl_ctl.timer = &timer;
-		wl_ctl.dev = dev;
-		sema_init(&wl_ctl.sysioc_sem, 0);
-		init_completion(&wl_ctl.sysioc_exited);
+	
+	
+	ctl.timer = &timer;
+	ctl.dev = dev;
+	sema_init(&ctl.timer_sem, 0);
+	init_completion(&ctl.sysioc_exited);
 
-		
-		wl_ctl.sysioc_pid = kernel_thread(_wl_control_sysioc_thread, &wl_ctl, 0);
+	
+	ctl.sysioc_pid = kernel_thread(_wl_control_sysioc_thread_wl_off, &ctl, 0);
 
-		if (wl_ctl.sysioc_pid < 0)
-			return -ENOMEM;
+	timer.data = (ulong)&ctl;
+	timer.function = wl_iw_stop_timerfunc;
+	init_timer(&timer);
+	timer.expires = jiffies + 2000 * HZ / 1000;
+	add_timer(&timer);
 
-		timer.data = (ulong)&wl_ctl;
-		timer.function = wl_iw_stop_timerfunc;
-		init_timer(&timer);
-		timer.expires = jiffies + 2000 * HZ / 1000;
-		add_timer(&timer);
-	}
-	else
-	{
-		
-
-		
-		
-		
-
-		
-		len = strlen("devreset") + 1;
-		strcpy(buffer, "devreset");
-		memcpy(&buffer[len], &onoff, sizeof(onoff));
-
-		ret = dev_dhd_ioctl(dev, DHD_SET_VAR, buffer, len + sizeof(onoff));
-
-		
-		
-		
-	}
+	WL_TRACE(("Exited %s\n", __FUNCTION__));
 
 	return ret;
 }
+
+static int
+wl_iw_control_wl_on(
+	struct net_device *dev,
+	struct iw_request_info *info
+)
+{
+	int ret = 0;
+
+	WL_TRACE(("Enter %s \n", __FUNCTION__));
+
+	if (g_onoff == G_WLAN_SET_OFF) {
+		dhd_customer_gpio_wlan_reset(G_WLAN_SET_ON);
+
+#if defined(BCMLXSDMMC)
+		 sdioh_start(NULL, 0);
+#endif
+
+		dhd_dev_reset(dev, 0);
+
+#if defined(BCMLXSDMMC)
+		 sdioh_start(NULL, 1);
+#endif
+
+		 dhd_dev_init_ioctl(dev);
+
+		g_onoff = G_WLAN_SET_ON;
+	}
+
+	wl_iw_send_priv_event(dev, "START");
+
+	WL_TRACE(("Exited %s \n", __FUNCTION__));
+
+	return ret;
+}
+
+
 #endif 
 
 #if WIRELESS_EXT < 13
@@ -1144,7 +1135,7 @@ wl_iw_mlme(
 	scb_val_t scbval;
 	int error  = -EINVAL;
 
-	WL_TRACE(("%s: SIOCSIWMLME\n", dev->name));
+	WL_TRACE(("%s: SIOCSIWMLME DISASSOC/DEAUTH\n", dev->name));
 
 	mlme = (struct iw_mlme *)extra;
 	if (mlme == NULL) {
@@ -1384,20 +1375,16 @@ wl_iw_timerfunc(ulong data)
 		up(&iscan->sysioc_sem);
 	}
 }
-static void wl_iw_event_mask(struct net_device *dev, int set)
+static void wl_iw_set_event_mask(struct net_device *dev)
 {
 	char eventmask[WL_EVENTING_MASK_LEN];
 	char iovbuf[WL_EVENTING_MASK_LEN + 12];	
 
 	dev_iw_iovar_getbuf(dev, "event_msgs", "", 0, iovbuf, sizeof(iovbuf));
 	bcopy(iovbuf, eventmask, WL_EVENTING_MASK_LEN);
-	if (set)
-		setbit(eventmask, WLC_E_SCAN_COMPLETE);
-	else
-		clrbit(eventmask, WLC_E_SCAN_COMPLETE);
+	setbit(eventmask, WLC_E_SCAN_COMPLETE);
 	dev_iw_iovar_setbuf(dev, "event_msgs", eventmask, WL_EVENTING_MASK_LEN,
 		iovbuf, sizeof(iovbuf));
-
 }
 
 static uint32
@@ -1456,6 +1443,18 @@ wl_iw_iscan_get(iscan_info_t *iscan)
 	return status;
 }
 
+static void wl_iw_send_scan_complete(iscan_info_t *iscan)
+{
+#ifndef SANDGATE2G
+	union iwreq_data wrqu;
+	char extra[IW_CUSTOM_MAX + 1];
+
+		memset(&wrqu, 0, sizeof(wrqu));
+		memset(extra, 0, sizeof(extra));
+		wireless_send_event(iscan->dev, SIOCGIWSCAN, &wrqu, extra);
+		WL_TRACE(("Send Event SCAN complete\n"));
+#endif
+}
 static int
 _iscan_sysioc_thread(void *data)
 {
@@ -1498,13 +1497,7 @@ _iscan_sysioc_thread(void *data)
 			case WL_SCAN_RESULTS_SUCCESS:
 				WL_TRACE(("iscanresults complete\n"));
 				iscan->iscan_state = ISCAN_STATE_IDLE;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
-				rtnl_lock();
-#endif
-				wl_iw_event_mask(iscan->dev, 0);
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
-				rtnl_unlock();
-#endif
+				wl_iw_send_scan_complete(iscan);
 				break;
 			case WL_SCAN_RESULTS_PENDING:
 				WL_TRACE(("iscanresults pending\n"));
@@ -1516,13 +1509,7 @@ _iscan_sysioc_thread(void *data)
 			case WL_SCAN_RESULTS_ABORTED:
 				WL_TRACE(("iscanresults aborted\n"));
 				iscan->iscan_state = ISCAN_STATE_IDLE;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
-				rtnl_lock();
-#endif
-				wl_iw_event_mask(iscan->dev, 0);
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
-				rtnl_unlock();
-#endif
+				wl_iw_send_scan_complete(iscan);
 				break;
 			default:
 				WL_TRACE(("iscanresults returned unknown status %d\n", status));
@@ -1544,6 +1531,10 @@ wl_iw_set_scan(
 	wlc_ssid_t ssid;
 
 	WL_TRACE(("%s: SIOCSIWSCAN\n", dev->name));
+
+	
+	if (g_onoff == G_WLAN_SET_OFF)
+		return 0;
 
 	
 	memset(&ssid, 0, sizeof(ssid));
@@ -1583,6 +1574,10 @@ wl_iw_iscan_set_scan(
 	WL_TRACE(("%s: SIOCSIWSCAN\n", dev->name));
 
 	
+	if (g_onoff == G_WLAN_SET_OFF)
+		return 0;
+
+	
 	if ((!iscan) || (iscan->sysioc_pid < 0)) {
 		return wl_iw_set_scan(dev, info, wrqu, extra);
 	}
@@ -1613,7 +1608,7 @@ wl_iw_iscan_set_scan(
 	iscan->list_cur = iscan->list_hdr;
 	iscan->iscan_state = ISCAN_STATE_SCANING;
 	dev_wlc_ioctl(dev, WLC_SET_PASSIVE_SCAN, &iscan->scan_flag, sizeof(iscan->scan_flag));
-	wl_iw_event_mask(dev, 1);
+	wl_iw_set_event_mask(dev);
 	wl_iw_iscan(iscan, &ssid, WL_SCAN_ACTION_START);
 	iscan->timer.expires = jiffies + iscan->timer_ms*HZ/1000;
 	add_timer(&iscan->timer);
@@ -1795,7 +1790,7 @@ done:
 		WL_ERROR(("==> Wrong size\n"));
 		ret = 0;
 	}
-	WL_TRACE(("%s: size=%d bytes prepared\n", __FUNCTION__, event - extra));
+	WL_TRACE(("%s: size=%d bytes prepared \n", __FUNCTION__, (unsigned int)(event - extra)));
 	return ret;
 
 }
@@ -1820,8 +1815,7 @@ wl_iw_get_scan(
 	iscan_buf_t * p_buf;
 #endif
 
-	WL_TRACE(("%s: wl_iw_get_scan\n", dev->name));
-	WL_TRACE(("%d: buflen_from_user\n", buflen_from_user));
+	WL_TRACE(("%s: buflen_from_user %d: \n", dev->name, buflen_from_user));
 
 	if (!extra) {
 		WL_TRACE(("%s: wl_iw_get_scan return -EINVAL\n", dev->name));
@@ -1895,7 +1889,7 @@ wl_iw_get_scan(
 	dwrq->length = len;
 	dwrq->flags = 0;	
 
-	WL_TRACE(("%s return to WE dwrq->length=%d bytes\n", __FUNCTION__, dwrq->length));
+	WL_TRACE(("%s return to WE %d bytes APs=%d\n", __FUNCTION__, dwrq->length, list->count));
 	return 0;
 }
 
@@ -1916,8 +1910,9 @@ wl_iw_iscan_get_scan(
 	char *event = extra, *end = extra + dwrq->length, *value;
 	iscan_info_t *iscan = g_iscan;
 	iscan_buf_t * p_buf;
+	uint32  counter = 0;
 
-	WL_TRACE(("%s: SIOCGIWSCAN GET\n", dev->name));
+	WL_TRACE(("%s %s buflen_from_user %d:\n", dev->name, __FUNCTION__, dwrq->length));
 
 	if (!extra) {
 		WL_TRACE(("%s: SIOCGIWSCAN GET bad parameter\n", dev->name));
@@ -1941,6 +1936,8 @@ wl_iw_iscan_get_scan(
 	
 	while (p_buf != iscan->list_cur) {
 	    list = &((wl_iscan_results_t*)p_buf->iscan_buf)->results;
+
+	counter += list->count;
 
 	    if (list->version != WL_BSS_INFO_VERSION) {
 		WL_ERROR(("list->version %d != WL_BSS_INFO_VERSION\n", list->version));
@@ -2071,7 +2068,7 @@ done:
 
 	dwrq->length = event - extra;
 	dwrq->flags = 0;	
-	WL_TRACE(("%s return to WE dwrq->length=%d bytes\n", __FUNCTION__, dwrq->length));
+	WL_TRACE(("%s return to WE %d bytes APs=%d\n", __FUNCTION__, dwrq->length, counter));
 
 	return 0;
 }
@@ -3128,20 +3125,33 @@ wl_iw_set_priv(
 	    return -EFAULT;
 	}
 
-	WL_TRACE(("%s: SIOCSIWPRIV, requst = %s ==> ",
+	WL_TRACE(("%s: SIOCSIWPRIV requst = %s\n",
 		dev->name, extra));
 
 	
-	if (g_onoff) {
-	    g_onoff = 0;
-	    wl_iw_control_wl(dev, info, (union iwreq_data *)dwrq, extra, 0);
-	}
-
 	if (dwrq->length && extra) {
-	    if (strnicmp(extra, "SCAN-ACTIVE", strlen("SCAN-ACTIVE")) == 0)
+
+		if (g_onoff == G_WLAN_SET_OFF) {
+			wl_iw_control_wl_on(dev, info);
+			if (strnicmp(extra, "START", strlen("START")) != 0)
+				WL_TRACE(("%s, missing START, simulate START\n", __FUNCTION__));
+			else
+				WL_TRACE(("%s, Received regular START command\n", __FUNCTION__));
+		}
+
+	    if (strnicmp(extra, "SCAN-ACTIVE", strlen("SCAN-ACTIVE")) == 0) {
+#ifdef ENABLE_ACTIVE_PASSIVE_SCAN_SUPPRESS
+			WL_TRACE(("%s: active scan setting supppressed\n", dev->name));
+#else
 			ret = wl_iw_set_active_scan(dev, info, (union iwreq_data *)dwrq, extra);
+#endif 
+	    }
 	    else if (strnicmp(extra, "SCAN-PASSIVE", strlen("SCAN-PASSIVE")) == 0)
+#ifdef ENABLE_ACTIVE_PASSIVE_SCAN_SUPPRESS
+			WL_TRACE(("%s: passive scan setting supppressed\n", dev->name));
+#else
 			ret = wl_iw_set_passive_scan(dev, info, (union iwreq_data *)dwrq, extra);
+#endif 
 	    else if (strnicmp(extra, "RSSI", strlen("RSSI")) == 0)
 			ret = wl_iw_get_rssi(dev, info, (union iwreq_data *)dwrq, extra);
 	    else if (strnicmp(extra, "LINKSPEED", strlen("LINKSPEED")) == 0)
@@ -3149,7 +3159,13 @@ wl_iw_set_priv(
 	    else if (strnicmp(extra, "MACADDR", strlen("MACADDR")) == 0)
 			ret = wl_iw_get_macaddr(dev, info, (union iwreq_data *)dwrq, extra);
 	    else if (strnicmp(extra, "STOP", strlen("STOP")) == 0)
-			ret = wl_iw_control_wl(dev, info, (union iwreq_data *)dwrq, extra, 1);
+			ret = wl_iw_control_wl_off(dev, info);
+	    else {
+			snprintf(extra, MAX_WX_STRING, "OK");
+			dwrq->length = strlen("OK") + 1;
+			WL_TRACE(("Unkown PRIVATE command , ignored\n"));
+		}
+
 	}
 
 	if (extra) {
@@ -3160,7 +3176,6 @@ wl_iw_set_priv(
 
 	    kfree(extra);
 	}
-	WL_TRACE(("\n"));
 
 	return ret;
 }
@@ -3259,7 +3274,11 @@ static const iw_handler wl_iw_priv_handler[] = {
 	NULL,
 	(iw_handler)wl_iw_get_link_speed,
 	NULL,
-	(iw_handler)wl_iw_get_macaddr
+	(iw_handler)wl_iw_get_macaddr,
+	NULL,
+	(iw_handler)wl_iw_control_wl_off,
+	NULL,
+	(iw_handler)wl_iw_control_wl_on
 };
 
 static const struct iw_priv_args wl_iw_priv_args[] = {
@@ -3292,6 +3311,18 @@ static const struct iw_priv_args wl_iw_priv_args[] = {
 		0,
 		IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_FIXED | MAX_WX_STRING,
 		"Macaddr"
+	},
+	{
+		WL_IW_SET_STOP,
+		0,
+		IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_FIXED | MAX_WX_STRING,
+		"STOP"
+	},
+	{
+		WL_IW_SET_START,
+		0,
+		IW_PRIV_TYPE_CHAR | IW_PRIV_SIZE_FIXED | MAX_WX_STRING,
+		"START"
 	}
 };
 
@@ -3526,7 +3557,6 @@ wl_iw_event(struct net_device *dev, wl_event_msg_t *e, void* data)
 	memset(extra, 0, sizeof(extra));
 
 	
-
 	switch (event_type) {
 	case WLC_E_TXFAIL:
 		cmd = IWEVTXDROP;
@@ -3609,18 +3639,21 @@ wl_iw_event(struct net_device *dev, wl_event_msg_t *e, void* data)
 #endif 
 #endif 
 
-#if defined(WL_IW_USE_ISCAN)
 	case WLC_E_SCAN_COMPLETE:
-		cmd = SIOCGIWSCAN;
-		WL_TRACE(("event WLC_E_SCAN_COMPLETE\n"));
+#if defined(WL_IW_USE_ISCAN)
 		if ((g_iscan) && (g_iscan->sysioc_pid >= 0))
 			up(&g_iscan->sysioc_sem);
-		break;
-
+#else
+		cmd = SIOCGIWSCAN;
+			cmd = SIOCGIWSCAN;
+			wrqu.data.length = strlen(extra);
+			WL_TRACE(("Event WLC_E_SCAN_COMPLETE\n"));
 #endif 
+	break;
 
 	default:
 		
+		WL_TRACE(("Unknown Event %d: ignoring\n", event_type));
 		break;
 	}
 #ifndef SANDGATE2G

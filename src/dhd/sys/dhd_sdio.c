@@ -1,11 +1,11 @@
 /*
  * DHD Bus Module for SDIO
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_sdio.c,v 1.157.2.27.2.36.4.39 2009/03/24 22:37:18 Exp $
+ * $Id: dhd_sdio.c,v 1.157.2.27.2.36.4.47 2009/04/29 17:46:28 Exp $
  */
 
 #include <typedefs.h>
@@ -164,8 +164,8 @@ typedef struct dhd_bus {
 	bool		fcstate;   /* State of dongle flow-control */
 
 	uint16		cl_devid; /* cached devid for dhdsdio_probe_attach() */
-	char		*firmware_path; /* module_param: path to firmware image */
-	char		*nvram_path; /* module_param: path to nvram vars file */
+	char		*fw_path; /* module_param: path to firmware image */
+	char		*nv_path; /* module_param: path to nvram vars file */
 	const char      *nvram_params; /* user specified nvram params. */
 
 	uint		blocksize; /* Block size of SDIO transfers */
@@ -218,7 +218,7 @@ typedef struct dhd_bus {
 	uint32		sd_rxchain; /* If bcmsdh api accepts PKT chains */
 	bool		use_rxchain; /* If dhd should use PKT chains */
 	bool		sleeping; /* Is SDIO bus sleeping? */
-	bool		rxflow_enable;	/* Is the rx flow control mechanism enable */
+	bool		rxflow_mode;	/* Is the rx flow control mechanism enable */
 	bool		rxflow;			/* Is rx flow control on */
 	uint		prev_rxlim_hit;	/* Is the previous rx limit exceeded (per dpc schedule) */
 	bool		alp_only; /* Don't use HT clock (ALP only) */
@@ -392,10 +392,12 @@ static void dhdsdio_sdtest_set(dhd_bus_t *bus, bool start);
 static int dhdsdio_download_state(dhd_bus_t *bus, bool enter);
 
 static void dhdsdio_release(dhd_bus_t *bus, osl_t *osh);
+static void dhdsdio_release_malloc(dhd_bus_t *bus, osl_t *osh);
 static void dhdsdio_disconnect(void *ptr);
 static bool dhdsdio_chipmatch(uint16 chipid);
 static bool dhdsdio_probe_attach(dhd_bus_t *bus, osl_t *osh, void *sdh,
                                  void * regsva, uint16  devid);
+static bool dhdsdio_probe_malloc(dhd_bus_t *bus, osl_t *osh, void *sdh);
 static bool dhdsdio_probe_init(dhd_bus_t *bus, osl_t *osh, void *sdh);
 static void dhdsdio_release_dongle(dhd_bus_t *bus, osl_t *osh);
 
@@ -2010,57 +2012,8 @@ dhdsdio_doiovar(dhd_bus_t *bus, const bcm_iovar_t *vi, uint32 actionid, const ch
 		ASSERT(bus->dhd->osh);
 		/* ASSERT(bus->cl_devid); */
 
-		if (bool_val == TRUE) {
-			if (bus->dhd->dongle_reset)
-				break;
-			/* Expect app to have torn down any connection before calling */
-			/* Stop the bus, disable F2 */
-			dhd_bus_stop(bus, FALSE);
+		dhd_bus_devreset(bus->dhd, (uint8)bool_val);
 
-			/* Release tx/rx buffer, detach from the dongle */
-			dhdsdio_release_dongle(bus, bus->dhd->osh);
-
-			bus->dhd->dongle_reset = TRUE;
-			bus->dhd->up = FALSE;
-
-			DHD_TRACE(("%s:  WLAN OFF DONE\n", __FUNCTION__));
-			/* App can now remove power from device */
-		} else {
-			/* App must have restored power to device before calling */
-
-			DHD_TRACE(("\n\n%s: == WLAN ON ==\n", __FUNCTION__));
-
-			if (!bus->dhd->dongle_reset) {
-				bcmerror = BCME_NOTDOWN;
-				DHD_ERROR(("%s: Set DEVRESET=FALSE invoked when device is on\n",
-				           __FUNCTION__));
-				break;
-			}
-
-			/* Turn on WLAN */
-			/* Reset SD client */
-			bcmsdh_reset(bus->sdh);
-
-			/* Attempt to re-attach & download */
-			if (dhdsdio_probe_attach(bus, bus->dhd->osh, bus->sdh,
-			                        (uint32 *)SI_ENUM_BASE,
-			                        bus->cl_devid)) {
-				/* Attempt to download binary to the dongle */
-				if (dhdsdio_probe_init(bus, bus->dhd->osh, bus->sdh) &&
-				    dhdsdio_download_firmware(bus, bus->dhd->osh, bus->sdh)) {
-
-					/* Re-init bus, enable F2 transfer */
-					dhd_bus_init((dhd_pub_t *) bus->dhd, FALSE);
-
-					bus->dhd->dongle_reset = FALSE;
-					bus->dhd->up = TRUE;
-					DHD_TRACE(("%s: == WLAN ON DONE ===\n",
-					           __FUNCTION__));
-				} else
-					bcmerror = BCME_SDIO_ERROR;
-			} else
-				bcmerror = BCME_SDIO_ERROR;
-		}
 		break;
 
 	case IOV_GVAL(IOV_DEVRESET):
@@ -2084,9 +2037,6 @@ exit:
 	}
 
 	dhd_os_sdunlock(bus->dhd);
-
-	if (actionid == IOV_SVAL(IOV_DEVRESET) && bool_val == FALSE)
-		dhd_preinit_ioctls((dhd_pub_t *) bus->dhd);
 
 	return bcmerror;
 }
@@ -2233,6 +2183,8 @@ dhdsdio_download_state(dhd_bus_t *bus, bool enter)
 
 		/* Allow HT Clock now that the ARM is running. */
 		bus->alp_only = FALSE;
+
+		bus->dhd->busstate = DHD_BUS_LOAD;
 	}
 fail:
 	/* Always return to SDIOD core */
@@ -2366,7 +2318,7 @@ dhd_bus_stop(struct dhd_bus *bus, bool enforce_mutex)
 	/* Enable clock for device interrupts */
 	dhdsdio_clkctl(bus, CLK_AVAIL, FALSE);
 
-	/* Disable interrupts at the chip level also */
+	/* Disable and clear interrupts at the chip level also */
 	W_SDREG(0, &bus->regs->hostintmask, retries);
 	local_hostintmask = bus->hostintmask;
 	bus->hostintmask = 0;
@@ -2730,7 +2682,7 @@ dhdsdio_rxglom(dhd_bus_t *bus, uint8 rxseq)
 				break;
 			}
 			if (sublen % DHD_SDALIGN) {
-				DHD_GLOM(("%s: sublen %d not a multiple of %d\n",
+				DHD_ERROR(("%s: sublen %d not a multiple of %d\n",
 				           __FUNCTION__, sublen, DHD_SDALIGN));
 				usechain = FALSE;
 			}
@@ -3052,10 +3004,11 @@ dhdsdio_rxglom(dhd_bus_t *bus, uint8 rxseq)
 #endif /* DHD_DEBUG */
 		}
 		dhd_os_sdunlock_rxq(bus->dhd);
-		dhd_os_sdunlock(bus->dhd);
-		dhd_rx_frame(bus->dhd, ifidx, save_pfirst, num);
-		dhd_os_sdlock(bus->dhd);
-
+		if (num) {
+			dhd_os_sdunlock(bus->dhd);
+			dhd_rx_frame(bus->dhd, ifidx, save_pfirst, num);
+			dhd_os_sdlock(bus->dhd);
+		}
 		bus->rxglomframes++;
 		bus->rxglompkts += num;
 	}
@@ -3300,7 +3253,7 @@ dhdsdio_readframes(dhd_bus_t *bus, uint maxframes, bool *finished)
 				}
 
 				bus->dhd->rx_readahead_cnt ++;
-			/* Handle Flow Control - Brett */
+			/* Handle Flow Control */
 			fcbits = SDPCM_FCMASK_VALUE(&bus->rxhdr[SDPCM_FRAMETAG_LEN]);
 
 			delta = 0;
@@ -3620,9 +3573,6 @@ deliver:
 			continue;
 		}
 
-		/* XXXX Release the lock around the rx delivery: an OS (like Windows)
-		 * might call tx in the same thread context, resulting in deadlock.
-		 */
 
 		/* Unlock during rx call */
 		dhd_os_sdunlock(bus->dhd);
@@ -3633,7 +3583,7 @@ deliver:
 #ifdef DHD_DEBUG
 	/* Message if we hit the limit */
 	if (!rxleft && !sdtest)
-		DHD_ERROR(("%s: hit rx limit of %d frames\n", __FUNCTION__, maxframes));
+		DHD_DATA(("%s: hit rx limit of %d frames\n", __FUNCTION__, maxframes));
 	else
 #endif /* DHD_DEBUG */
 	DHD_DATA(("%s: processed %d frames\n", __FUNCTION__, rxcount));
@@ -3842,7 +3792,7 @@ dhdsdio_dpc(dhd_bus_t *bus)
 
 	/* Would be active due to wake-wlan in gSPI */
 	if (intstatus & I_CHIPACTIVE) {
-		DHD_ERROR(("Dongle reports CHIPACTIVE\n"));
+		DHD_INFO(("Dongle reports CHIPACTIVE\n"));
 		intstatus &= ~I_CHIPACTIVE;
 	}
 
@@ -4457,6 +4407,11 @@ dhdsdio_probe(uint16 venid, uint16 devid, uint16 bus_no, uint16 slot,
 	}
 
 	/* Allocate buffers */
+	if (!(dhdsdio_probe_malloc(bus, osh, sdh))) {
+		DHD_ERROR(("%s: dhdsdio_probe_malloc failed\n", __FUNCTION__));
+		goto fail;
+	}
+
 	if (!(dhdsdio_probe_init(bus, osh, sdh))) {
 		DHD_ERROR(("%s: dhdsdio_probe_init failed\n", __FUNCTION__));
 		goto fail;
@@ -4480,6 +4435,8 @@ dhdsdio_probe(uint16 venid, uint16 devid, uint16 bus_no, uint16 slot,
 		DHD_ERROR(("%s: Net attach failed!!\n", __FUNCTION__));
 		goto fail;
 	}
+
+
 	return bus;
 
 fail:
@@ -4637,10 +4594,8 @@ fail:
 }
 
 static bool
-dhdsdio_probe_init(dhd_bus_t *bus, osl_t *osh, void *sdh)
+dhdsdio_probe_malloc(dhd_bus_t *bus, osl_t *osh, void *sdh)
 {
-	int32 fnum;
-
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
 
 	if (bus->dhd->maxctl) {
@@ -4656,6 +4611,8 @@ dhdsdio_probe_init(dhd_bus_t *bus, osl_t *osh, void *sdh)
 	if (!(bus->databuf = MALLOC(osh, MAX_DATA_BUF))) {
 		DHD_ERROR(("%s: MALLOC of %d-byte databuf failed\n",
 			__FUNCTION__, MAX_DATA_BUF));
+		/* release rxbuf which was already located as above */
+		if (!bus->rxblen) MFREE(osh, bus->rxbuf, bus->rxblen);
 		goto fail;
 	}
 
@@ -4664,6 +4621,20 @@ dhdsdio_probe_init(dhd_bus_t *bus, osl_t *osh, void *sdh)
 		bus->dataptr = bus->databuf + (DHD_SDALIGN - ((uintptr)bus->databuf % DHD_SDALIGN));
 	else
 		bus->dataptr = bus->databuf;
+
+	return TRUE;
+
+fail:
+	return FALSE;
+}
+
+
+static bool
+dhdsdio_probe_init(dhd_bus_t *bus, osl_t *osh, void *sdh)
+{
+	int32 fnum;
+
+	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
 
 #ifdef SDTEST
 	dhdsdio_pktgen_init(bus);
@@ -4729,18 +4700,15 @@ dhdsdio_probe_init(dhd_bus_t *bus, osl_t *osh, void *sdh)
 	bus->use_rxchain = (bool)bus->sd_rxchain;
 
 	return TRUE;
-
-fail:
-	return FALSE;
 }
 
 bool
 dhd_bus_download_firmware(struct dhd_bus *bus, osl_t *osh,
-                          char *firmware_path, char *nvram_path)
+                          char *fw_path, char *nv_path)
 {
 	bool ret;
-	bus->firmware_path = firmware_path;
-	bus->nvram_path = nvram_path;
+	bus->fw_path = fw_path;
+	bus->nv_path = nv_path;
 
 	ret = dhdsdio_download_firmware(bus, osh, bus->sdh);
 
@@ -4776,8 +4744,9 @@ dhdsdio_release(dhd_bus_t *bus, osl_t *osh)
 			bus->dhd = NULL;
 		}
 
-		dhdsdio_release_dongle(bus, osh);
+		dhdsdio_release_malloc(bus, osh);
 
+		dhdsdio_release_dongle(bus, osh);
 		/* De-register interrupt handler */
 		bcmsdh_intr_dereg(bus->sdh);
 
@@ -4791,7 +4760,7 @@ dhdsdio_release(dhd_bus_t *bus, osl_t *osh)
 }
 
 static void
-dhdsdio_release_dongle(dhd_bus_t *bus, osl_t *osh)
+dhdsdio_release_malloc(dhd_bus_t *bus, osl_t *osh)
 {
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
 
@@ -4808,6 +4777,16 @@ dhdsdio_release_dongle(dhd_bus_t *bus, osl_t *osh)
 		MFREE(osh, bus->databuf, MAX_DATA_BUF);
 		bus->databuf = NULL;
 	}
+}
+
+
+static void
+dhdsdio_release_dongle(dhd_bus_t *bus, osl_t *osh)
+{
+	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
+
+	if (bus->dhd && bus->dhd->dongle_reset)
+		return;
 
 	if (bus->sih) {
 		dhdsdio_clkctl(bus, CLK_AVAIL, FALSE);
@@ -4902,7 +4881,7 @@ err:
 #endif /* BCMEMBEDIMAGE */
 
 static int
-dhdsdio_download_code_file(struct dhd_bus *bus, char *firmware_path)
+dhdsdio_download_code_file(struct dhd_bus *bus, char *fw_path)
 {
 	int bcmerror = -1;
 	int offset = 0;
@@ -4910,9 +4889,9 @@ dhdsdio_download_code_file(struct dhd_bus *bus, char *firmware_path)
 	void * image = NULL;
 	uint8 * memblock = NULL, * memptr;
 
-	DHD_INFO(("%s: download firmware %s\n", __FUNCTION__, firmware_path));
+	DHD_INFO(("%s: download firmware %s\n", __FUNCTION__, fw_path));
 
-	image = dhd_os_open_image(firmware_path);
+	image = dhd_os_open_image(fw_path);
 	if (image == NULL)
 		goto err;
 
@@ -5023,17 +5002,17 @@ dhdsdio_download_nvram(struct dhd_bus *bus)
 	void * image = NULL;
 	char * memblock = NULL;
 	char *bufp;
-	char *nvram_path;
+	char *nv_path;
 	bool nvram_file_exists;
 
-	nvram_path = bus->nvram_path;
+	nv_path = bus->nv_path;
 
-	nvram_file_exists = ((nvram_path != NULL) && (nvram_path[0] != '\0'));
+	nvram_file_exists = ((nv_path != NULL) && (nv_path[0] != '\0'));
 	if (!nvram_file_exists && (bus->nvram_params == NULL))
 		return (0);
 
 	if (nvram_file_exists) {
-		image = dhd_os_open_image(nvram_path);
+		image = dhd_os_open_image(nv_path);
 		if (image == NULL)
 			goto err;
 	}
@@ -5093,11 +5072,11 @@ _dhdsdio_download_firmware(struct dhd_bus *bus)
 	bool dlok = FALSE;	/* download firmware succeeded */
 
 	/* Out immediately if no image to download */
-	if ((bus->firmware_path == NULL) || (bus->firmware_path[0] == '\0')) {
+	if ((bus->fw_path == NULL) || (bus->fw_path[0] == '\0')) {
 #ifdef BCMEMBEDIMAGE
 		embed = TRUE;
 #else
-		return 0;
+		return bcmerror;
 #endif
 	}
 
@@ -5108,8 +5087,8 @@ _dhdsdio_download_firmware(struct dhd_bus *bus)
 	}
 
 	/* External image takes precedence if specified */
-	if ((bus->firmware_path != NULL) && (bus->firmware_path[0] != '\0')) {
-		if (dhdsdio_download_code_file(bus, bus->firmware_path)) {
+	if ((bus->fw_path != NULL) && (bus->fw_path[0] != '\0')) {
+		if (dhdsdio_download_code_file(bus, bus->fw_path)) {
 			DHD_ERROR(("%s: dongle image file download failed\n", __FUNCTION__));
 #ifdef BCMEMBEDIMAGE
 			embed = TRUE;
@@ -5200,4 +5179,66 @@ uint
 dhd_bus_hdrlen(struct dhd_bus *bus)
 {
 	return SDPCM_HDRLEN;
+}
+
+int
+dhd_bus_devreset(dhd_pub_t *dhdp, uint8 flag)
+{
+	int bcmerror = 0;
+	dhd_bus_t *bus;
+
+	bus = dhdp->bus;
+
+	if (flag == TRUE) {
+		if (!bus->dhd->dongle_reset) {
+			/* Expect app to have torn down any connection before calling */
+			/* Stop the bus, disable F2 */
+			dhd_bus_stop(bus, FALSE);
+
+			/* Clean tx/rx buffer pointers, detach from the dongle */
+			dhdsdio_release_dongle(bus, bus->dhd->osh);
+
+			bus->dhd->dongle_reset = TRUE;
+			bus->dhd->up = FALSE;
+
+			DHD_TRACE(("%s:  WLAN OFF DONE\n", __FUNCTION__));
+			/* App can now remove power from device */
+		} else
+			bcmerror = BCME_SDIO_ERROR;
+	} else {
+		/* App must have restored power to device before calling */
+
+		DHD_TRACE(("\n\n%s: == WLAN ON ==\n", __FUNCTION__));
+
+		if (bus->dhd->dongle_reset) {
+			/* Turn on WLAN */
+			/* Reset SD client */
+			bcmsdh_reset(bus->sdh);
+
+			/* Attempt to re-attach & download */
+			if (dhdsdio_probe_attach(bus, bus->dhd->osh, bus->sdh,
+			                        (uint32 *)SI_ENUM_BASE,
+			                        bus->cl_devid)) {
+				/* Attempt to download binary to the dongle */
+				if (dhdsdio_probe_init(bus, bus->dhd->osh, bus->sdh) &&
+					dhdsdio_download_firmware(bus, bus->dhd->osh, bus->sdh)) {
+
+					/* Re-init bus, enable F2 transfer */
+					dhd_bus_init((dhd_pub_t *) bus->dhd, FALSE);
+
+					bus->dhd->dongle_reset = FALSE;
+					bus->dhd->up = TRUE;
+					DHD_TRACE(("%s: WLAN ON DONE\n", __FUNCTION__));
+				} else
+					bcmerror = BCME_SDIO_ERROR;
+			} else
+				bcmerror = BCME_SDIO_ERROR;
+		} else {
+			bcmerror = BCME_NOTDOWN;
+			DHD_ERROR(("%s: Set DEVRESET=FALSE invoked when device is on\n",
+				__FUNCTION__));
+			bcmerror = BCME_SDIO_ERROR;
+		}
+	}
+	return bcmerror;
 }

@@ -1,15 +1,27 @@
 /*
  * Broadcom device-specific manifest constants.
  *
- * Copyright (C) 2008, Broadcom Corporation
- * All Rights Reserved.
+ * Copyright (C) 1999-2009, Broadcom Corporation
+ * 
+ *      Unless you and Broadcom execute a separate written software license
+ * agreement governing use of this software, this software is licensed to you
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
+ * available at http://www.broadcom.com/licenses/GPLv2.php, with the
+ * following added to such license:
+ * 
+ *      As a special exception, the copyright holders of this software give you
+ * permission to link this software with independent modules, and to copy and
+ * distribute the resulting executable under terms of your choice, provided that
+ * you also meet, for each linked independent module, the terms and conditions of
+ * the license of that module.  An independent module is a module which is not
+ * derived from this software.  The special exception does not apply to any
+ * modifications of the software.
+ * 
+ *      Notwithstanding the above, under no circumstances may you combine this
+ * software in any way with any other Broadcom software provided under a license
+ * other than the GPL, without Broadcom's express prior written consent.
  *
- * THIS SOFTWARE IS OFFERED "AS IS", AND BROADCOM GRANTS NO WARRANTIES OF ANY
- * KIND, EXPRESS OR IMPLIED, BY STATUTE, COMMUNICATION OR OTHERWISE. BROADCOM
- * SPECIFICALLY DISCLAIMS ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS
- * FOR A SPECIFIC PURPOSE OR NONINFRINGEMENT CONCERNING THIS SOFTWARE.
- *
- * $Id: bcmdevs.h,v 13.172.4.5.4.11.4.5 2009/01/21 18:50:52 Exp $
+ * $Id: bcmdevs.h,v 13.172.4.5.4.11.4.6 2009/04/10 19:14:12 Exp $
  */
 
 
@@ -51,8 +63,8 @@
 #define	BCM4315_D11A_ID		0x4336		
 
 
+#define SDIOH_FPGA_ID		0x43f2		
 #define SPIH_FPGA_ID		0x43f5		
-#define SDHCI_FPGA_ID		0x43fa		
 #define	BCM4710_DEVICE_ID	0x4710		
 #define BCM27XX_SDIOH_ID	0x2702		
 #define PCIXX21_FLASHMEDIA0_ID	0x8033		

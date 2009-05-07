@@ -1,7 +1,7 @@
 #
 # Copyright (C) 2008 Broadcom Corporation
 #
-# $Id: Android.mk,v 2.1.2.1 2009/01/26 19:12:39 Exp $
+# $Id: Android.mk,v 2.1.2.3 2009/04/10 23:59:52 Exp $
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -28,7 +28,7 @@ LOCAL_SRC_FILES := \
 	shared/miniopt.c
 
 LOCAL_MODULE := dhdarm_android
-LOCAL_CFLAGS := -DSDTEST -DTARGETENV_android
+LOCAL_CFLAGS := -DSDTEST -DTARGETENV_android -Dlinux -DLINUX
 LOCAL_C_INCLUDES +=$(LOCAL_PATH)/include $(LOCAL_PATH)/../../../../kernel/include
 LOCAL_FORCE_STATIC_EXECUTABLE := true
 

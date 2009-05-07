@@ -4,7 +4,7 @@
 #  and sources(windows style makefile). it doesn't depend on 
 #  Makerules.env except to get SRCBASE if not yet defined. 
 #
-#  $Id: GNUmakefile.inc,v 1.103 2007/11/07 19:05:35 Exp $
+#  $Id: GNUmakefile.inc,v 1.103.76.1 2009/04/01 01:02:07 Exp $
 
 SHELL=bash
 export SHELL
@@ -184,10 +184,18 @@ endef
 
 all ::
 	$(print-warnings)
-	@echo "make version is $(MAKE_VERSION)"
-ifneq ($(WLTUNEFILE),wltunable_sample.h)
-	@echo "wl config tunefile = $(WLTUNEFILE)"
-endif
+ifdef SHOWBUILDINFO
+	@echo " -------------------------------------------"
+	@echo " SRCFILE      = $(SRCFILE)"
+	@echo " SOURCES      = $(SOURCES)"
+	@echo " C_DEFINES    = $(C_DEFINES)"
+	@echo " WLTUNEFILE   = $(WLTUNEFILE)"
+	@echo " TARGETPATH   = $(TARGETPATH)"
+	@echo " TARGETTYPE   = $(TARGETTYPE)"
+	@echo " MAKE_VERSION = $(MAKE_VERSION)"
+	@echo " TTYPE        = $(subst OPT,OPT(free),$(subst DBG,DBG(checked),$(TTYPE)))"
+	@echo " -------------------------------------------"
+endif # SHOWBUILDINFO
 
 all ::
 	$(print-errors)
@@ -338,48 +346,54 @@ DEPS_OBJ = $(patsubst %,$(OUTDIR_$(TTYPE))/%,$(SOURCES.OBJ))
 DEPS_RES = $(patsubst %,$(OUTDIR_$(TTYPE))/%,$(SOURCES.RES))
 DEPS_TLB = $(patsubst %,$(OUTDIR_$(TTYPE))/%,$(SOURCES.TLB))
 DEPS_MSG = $(patsubst %,$(OUTDIR_$(TTYPE))/%,$(SOURCES.MSG))
+# Finally generate DEPENDENCIES list that are made as explicit dependencies
+# in src/makefile/<obj-type>.mk file
 DEPENDENCIES =    $(DEPS_TLB) $(DEPS_MSG) $(DEPS_OBJ) $(DEPS_RES)
 DOS_DEPS= $(shell echo $(filter-out %.tlb %.TLB %.h %.H %.def %.DEF,$^) | sed 's%//\(.\)/%\1:/%g')
 
 
 $(OUTDIR_$(TTYPE))/%.i :  %.c
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(CC) -E -P $(C$(TTYPE)FLAGS) $(CPPFLAGS) $(F$(TTYPE)) $< >$@ 
 
 $(OUTDIR_$(TTYPE))/%.i :  %.cpp
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(CC) -E -P $(C$(TTYPE)FLAGS) $(CPPFLAGS) $(F$(TTYPE)) $< >$@ 
 
 $(OUTDIR_$(TTYPE))/%.d :  %.c
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(calculate_dependencies)
 
 $(OUTDIR_$(TTYPE))/%.d :  %.C
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(calculate_dependencies)
 
 $(OUTDIR_$(TTYPE))/%.d :  %.cpp
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(calculate_dependencies)
 
 $(OUTDIR_$(TTYPE))/%.d :  %.CPP
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(calculate_dependencies)
 
 $(OUTDIR_$(TTYPE))/%.obj :  %.c
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(c-obj-command)
 
 $(OUTDIR_$(TTYPE))/%.obj :  $(OUTDIR_$(TTYPE))/%.c
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(OUTDIR_$(TTYPE))/$(notdir $@)"
 	$(c-obj-command)
 
 $(OUTDIR_$(TTYPE))/%.obj :  %.C
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(c-obj-command)
 
 $(OUTDIR_$(TTYPE))/%.obj :  %.cpp
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(cpp-obj-command)
 
 $(OUTDIR_$(TTYPE))/%.obj :  %.CPP
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(cpp-obj-command)
 
 ifdef ECLOUD_BUILD_ID
@@ -387,19 +401,21 @@ $(OUTDIR_$(TTYPE))/%.res :  RC = rc
 endif # ECLOUD_BUILD_ID
 
 $(OUTDIR_$(TTYPE))/%.res :  %.rc
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(rc-res-command)
 
 # build rule for IDL files.
 $(OUTDIR_$(TTYPE))/%.tlb $(OUTDIR_$(TTYPE))/%.h $(OUTDIR_$(TTYPE))/%_i.c : %.idl
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(MTL) /I $(MSSDK)/include /nologo /Oicf /out $(OUTDIR_$(TTYPE)) $<
 
 # Build rule for message file
 $(OUTDIR_$(TTYPE))/%.rc $(OUTDIR_$(TTYPE))/%.h : %.mc
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(MC) -h $(OUTDIR_$(TTYPE)) -r $(OUTDIR_$(TTYPE)) $(MC_FLAGS) $<
 
 $(OUTDIR_$(TTYPE))/%.obj: %.asm
-	@echo "Compiling - $(notdir $<)"
+	@echo "Compiling $(notdir $<) -> $(notdir $@)"
 	$(asm-obj-command)
 
 FORCE: 
@@ -526,7 +542,7 @@ endef
 
 ifdef OTHER_SOURCES
 all clean :: $(OTHER_SOURCES)
-	@echo "go through OTHER_SOURCES"
+	@echo "Go through OTHER_SOURCES: $(OTHER_SOURCES)"
 	$(foreach SRCFILE,$(OTHER_SOURCES),$(MAKE) SRCFILE=$(SRCFILE) TTYPE=$(TTYPE) $@; )
 endif
 

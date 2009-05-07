@@ -1,11 +1,11 @@
 /*
  *  'Standard' SDIO HOST CONTROLLER driver
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdstd.c,v 1.64.4.1.4.6.4.2 2008/12/17 04:59:50 Exp $
+ * $Id: bcmsdstd.c,v 1.64.4.1.4.6.4.4 2009/04/13 18:54:43 Exp $
  */
 
 #include <typedefs.h>
@@ -1065,6 +1065,18 @@ sdioh_abort(sdioh_info_t *sd, uint fnum)
 	return ret;
 }
 
+int
+sdioh_start(sdioh_info_t *sd, int stage)
+{
+	return SUCCESS;
+}
+
+int
+sdioh_stop(sdioh_info_t *sd)
+{
+	return SUCCESS;
+}
+
 static int
 sdstd_check_errs(sdioh_info_t *sdioh_info, uint32 cmd, uint32 arg)
 {
@@ -1626,14 +1638,18 @@ sdstd_start_clock(sdioh_info_t *sd, uint16 new_sd_divisor)
 
 	sd_info(("Primary Clock Freq = %d MHz\n", GFIELD(sd->caps, CAP_TO_CLKFREQ)));
 
-	if (GFIELD(sd->caps, CAP_TO_CLKFREQ) == 48) {
+	if (GFIELD(sd->caps, CAP_TO_CLKFREQ) == 50) {
+		sd_info(("%s: Resulting SDIO clock is %d %s\n", __FUNCTION__,
+		        ((50 % new_sd_divisor) ? (50000 / new_sd_divisor) : (50 / new_sd_divisor)),
+		        ((50 % new_sd_divisor) ? "KHz" : "MHz")));
+	} else if (GFIELD(sd->caps, CAP_TO_CLKFREQ) == 48) {
 		sd_info(("%s: Resulting SDIO clock is %d %s\n", __FUNCTION__,
 		        ((48 % new_sd_divisor) ? (48000 / new_sd_divisor) : (48 / new_sd_divisor)),
 		        ((48 % new_sd_divisor) ? "KHz" : "MHz")));
 	} else if (GFIELD(sd->caps, CAP_TO_CLKFREQ) == 33) {
 		sd_info(("%s: Resulting SDIO clock is %d %s\n", __FUNCTION__,
-		        ((48 % new_sd_divisor) ? (33000 / new_sd_divisor) : (33 / new_sd_divisor)),
-		        ((48 % new_sd_divisor) ? "KHz" : "MHz")));
+		        ((33 % new_sd_divisor) ? (33000 / new_sd_divisor) : (33 / new_sd_divisor)),
+		        ((33 % new_sd_divisor) ? "KHz" : "MHz")));
 
 	} else if (sd->controller_type == SDIOH_TYPE_BCM27XX) {
 	} else {
@@ -2705,7 +2721,7 @@ set_client_block_size(sdioh_info_t *sd, int func, int block_size)
 		                          (block_size >> 8) & 0xff);
 	}
 
-        /* Do not set the block size in the SDIO Host register, that
+	/* Do not set the block size in the SDIO Host register, that
 	 * is func dependent and will get done on an individual
 	 * transaction basis
 	 */

@@ -7,7 +7,7 @@
  *
  * Copyright (C) 2002 Broadcom Corporation
  *
- * $Id: eapol.h,v 9.18.260.1.2.1.20.4 2009/02/03 01:26:12 Exp $
+ * $Id: eapol.h,v 9.18.260.1.2.1.20.6 2009/04/08 05:01:46 Exp $
  */
 
 #ifndef _eapol_h_
@@ -20,7 +20,7 @@
 /* This marks the start of a packed structure section. */
 #include <packed_section_start.h>
 
-#include <bcmcrypto/aeskeywrap.h>
+#define AKW_BLOCK_LEN	8	/* The only def we need here */
 
 /* EAPOL for 802.3/Ethernet */
 typedef struct {

@@ -1,11 +1,11 @@
 /*
  * Broadcom Dongle Host Driver (DHD), common DHD core.
  *
- * Copyright (C) 1999-2008, Broadcom Corporation
+ * Copyright (C) 1999-2009, Broadcom Corporation
  * 
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
- * under the terms of the GNU General Public License version 2 (the “GPL”),
+ * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
  * following added to such license:
  * 
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_common.c,v 1.5.6.8.2.8.2.21 2009/02/11 01:23:12 Exp $
+ * $Id: dhd_common.c,v 1.5.6.8.2.8.2.23 2009/04/29 23:58:32 Exp $
  */
 #include <typedefs.h>
 #include <osl.h>
@@ -39,11 +39,8 @@
 
 
 int dhd_msg_level;
-	/* Definitions to provide path to the firmware and nvram
-	*example nvram_path[MOD_PARAM_PATHLEN]="/projects/wlan/nvram.txt"
-	*/
-char firmware_path[MOD_PARAM_PATHLEN];
-char nvram_path[MOD_PARAM_PATHLEN];
+char fw_path[MOD_PARAM_PATHLEN];
+char nv_path[MOD_PARAM_PATHLEN];
 
 /* Last connection success/failure status */
 uint32 dhd_conn_event;
@@ -103,6 +100,8 @@ dhd_common_init(void)
 	 * first time that the driver is initialized vs subsequent initializations.
 	 */
 	dhd_msg_level = DHD_ERROR_VAL;
+	fw_path[0] = '\0';
+	nv_path[0] = '\0';
 }
 
 static int

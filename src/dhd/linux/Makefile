@@ -1,11 +1,11 @@
 
 # GNU Makefile for Broadcom Dongle Host Driver
 #
-# Copyright (C) 1999-2008, Broadcom Corporation
+# Copyright (C) 1999-2009, Broadcom Corporation
 # 
 #      Unless you and Broadcom execute a separate written software license
 # agreement governing use of this software, this software is licensed to you
-# under the terms of the GNU General Public License version 2 (the “GPL”),
+# under the terms of the GNU General Public License version 2 (the "GPL"),
 # available at http://www.broadcom.com/licenses/GPLv2.php, with the
 # following added to such license:
 # 
@@ -21,7 +21,7 @@
 # software in any way with any other Broadcom software provided under a license
 # other than the GPL, without Broadcom's express prior written consent.
 #
-# $Id: Makefile,v 1.55.2.6.2.10.12.20 2009/03/24 23:07:15 Exp $
+# $Id: Makefile,v 1.55.2.6.2.10.12.21 2009/04/09 22:43:42 Exp $
 #
 
 # Try a couple of places for LINUXDIR if not specified
@@ -105,7 +105,7 @@ ifeq (,$(findstring 2.4.18,$(LINUXVER)))
 WFLAGS += -Werror
 endif
 
-CFILES:= dhd_linux.c linux_osl.c bcmutils.c dhd_common.c
+CFILES:= dhd_linux.c linux_osl.c bcmutils.c dhd_common.c dhd_custom_gpio.c
 CFILES += siutils.c sbutils.c aiutils.c hndpmu.c
 
 # threading options
