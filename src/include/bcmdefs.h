@@ -34,18 +34,7 @@
 
 
 #define bcmreclaimed 		0
-#define _data	_data
-#define _fn	_fn
-#define _data	_data
-#define _fn		_fn
-#define _fn	_fn
 #define CONST	const
-
-
-
-#define _data	_data
-#define _fn		_fn
-#define _fn	_fn
 #define STATIC	static
 
 
