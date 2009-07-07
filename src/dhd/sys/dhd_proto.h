@@ -6,7 +6,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -24,7 +24,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_proto.h,v 1.2.82.1.4.1.24.3 2009/03/10 19:11:47 Exp $
+ * $Id: dhd_proto.h,v 1.2.82.1.4.1.24.4 2009/06/11 19:20:04 Exp $
  */
 
 #ifndef _dhd_proto_h_
@@ -50,7 +50,7 @@ extern void dhd_prot_detach(dhd_pub_t *dhdp);
 /* Initialize protocol: sync w/dongle state.
  * Sets dongle media info (iswl, drv_version, mac address).
  */
-extern void dhd_prot_init(dhd_pub_t *dhdp);
+extern int dhd_prot_init(dhd_pub_t *dhdp);
 
 /* Stop protocol: sync w/dongle state. */
 extern void dhd_prot_stop(dhd_pub_t *dhdp);
@@ -78,7 +78,7 @@ extern void dhd_prot_dstats(dhd_pub_t *dhdp);
 
 extern int dhd_ioctl(dhd_pub_t * dhd_pub, dhd_ioctl_t *ioc, void * buf, uint buflen);
 
-extern void dhd_preinit_ioctls(dhd_pub_t *dhd);
+extern int dhd_preinit_ioctls(dhd_pub_t *dhd);
 
 
 /********************************

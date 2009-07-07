@@ -4,7 +4,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -22,7 +22,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: linuxver.h,v 13.38.8.1.22.2 2009/03/19 04:05:38 Exp $
+ * $Id: linuxver.h,v 13.38.8.1.22.3 2009/06/18 00:42:34 Exp $
  */
 
 
@@ -438,5 +438,9 @@ pci_restore_state(struct pci_dev *dev, u32 *buffer)
 	kill_proc(pid, sig, 1); \
 }
 #endif 
+
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(2, 6, 0))
+#define netdev_priv(dev) dev->priv
+#endif
 
 #endif 

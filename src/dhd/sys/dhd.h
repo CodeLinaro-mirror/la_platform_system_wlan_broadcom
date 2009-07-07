@@ -6,7 +6,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -24,7 +24,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd.h,v 1.32.4.7.2.4.28.23 2009/04/28 01:51:56 Exp $
+ * $Id: dhd.h,v 1.32.4.7.2.4.28.28 2009/06/29 04:50:27 Exp $
  */
 
 /****************
@@ -46,6 +46,11 @@
 #include <linux/ethtool.h>
 #include <asm/uaccess.h>
 #include <asm/unaligned.h>
+#if defined(BCMLXSDMMC)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
+#include <linux/wakelock.h>
+#endif /*  LinuxVer */
+#endif /* BCMLXSDMMC */
 /* The kernel threading is sdio-specific */
 #else /* LINUX */
 #define ENOMEM		1
@@ -123,6 +128,12 @@ typedef struct dhd_pub {
 	/* Last error from dongle */
 	int dongle_error;
 
+	uint8 country_code[WLC_CNTRY_BUF_SZ];
+#if defined(BCMLXSDMMC)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
+	struct wake_lock wake_lock;
+#endif /*  LinuxVer */
+#endif /* BCMLXSDMMC */
 
 } dhd_pub_t;
 
@@ -176,6 +187,9 @@ extern void dhd_sched_dpc(dhd_pub_t *dhdp);
 /* Notify tx completion */
 extern void dhd_txcomplete(dhd_pub_t *dhdp, void *txp, bool success);
 
+/* Query ioctl */
+extern int  dhdcdc_query_ioctl(dhd_pub_t *dhd, int ifidx, uint cmd, void *buf, uint len);
+
 /* OS independent layer functions */
 extern int dhd_os_proto_block(dhd_pub_t * pub);
 extern int dhd_os_proto_unblock(dhd_pub_t * pub);
@@ -205,7 +219,7 @@ extern void wl_event_to_host_order(wl_event_msg_t * evt);
 
 extern void dhd_common_init(void);
 
-extern int dhd_add_if(struct dhd_info *dhd, uint8 ifidx, void *handle, char *name);
+extern int dhd_add_if(struct dhd_info *dhd, uint8 ifidx, void *handle, char *name, uint8 *mac);
 extern void dhd_del_if(struct dhd_info *dhd, uint8 ifidx);
 
 /* Send pakcet to dongle via data channel */
@@ -232,9 +246,9 @@ extern uint dhd_intr;
 /* Use polling */
 extern uint dhd_poll;
 
-/* Initial idletime ticks */
+/* Initial idletime ticks (may be -1 for immediate idle, 0 for no idle) */
 extern int dhd_idletime;
-#define DHD_IDLETIME_TICKS 1;
+#define DHD_IDLETIME_TICKS 1
 
 /* SDIO Drive Strength */
 extern uint dhd_sdiod_drive_strength;

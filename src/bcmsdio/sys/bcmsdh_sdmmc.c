@@ -3,7 +3,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdh_sdmmc.c,v 1.1.2.8.6.16 2009/04/17 05:22:09 Exp $
+ * $Id: bcmsdh_sdmmc.c,v 1.1.2.8.6.17 2009/06/05 00:35:34 Exp $
  */
 #include <typedefs.h>
 
@@ -68,33 +68,15 @@ uint sd_use_dma = TRUE;
 
 int sdioh_sdmmc_card_regread(sdioh_info_t *sd, int func, uint32 regaddr, int regsize, uint32 *data);
 
-int sdioh_claim_host_and_lock(sdioh_info_t *sd)
-{
-	sdio_claim_host(gInstance->func[0]);
-	gInstance->host_claimed = 1;
-	return SDIOH_API_RC_SUCCESS;
-}
-
-int sdioh_release_host_and_unlock(sdioh_info_t *sd)
-{
-	gInstance->host_claimed = 0;
-	sdio_release_host(gInstance->func[0]);
-	return SDIOH_API_RC_SUCCESS;
-}
-
 
 void SDIO_CLAIM_HOST(uint32 func)
 {
-	if (gInstance->host_claimed == 0) {
-		sdio_claim_host(gInstance->func[func]);
-	}
+	sdio_claim_host(gInstance->func[func]);
 }
 
 void SDIO_RELEASE_HOST(uint32 func)
 {
-	if (gInstance->host_claimed == 0) {
-		sdio_release_host(gInstance->func[func]);
-	}
+	sdio_release_host(gInstance->func[func]);
 }
 
 static int
@@ -1024,8 +1006,11 @@ static void IRQHandler(struct sdio_func *func)
 	sd = gInstance->sd;
 
 	ASSERT(sd != NULL);
+
+	sdio_release_host(gInstance->func[0]);
+
 	gInstance->host_claimed = 1;
-	if (sd->client_intr_enabled && sd->use_client_ints) {
+	if (sd->use_client_ints) {
 		sd->intrcount++;
 		ASSERT(sd->intr_handler);
 		ASSERT(sd->intr_handler_arg);
@@ -1037,6 +1022,9 @@ static void IRQHandler(struct sdio_func *func)
 		        __FUNCTION__, sd->client_intr_enabled, sd->intr_handler));
 	}
 	gInstance->host_claimed = 0;
+
+	sdio_claim_host(gInstance->func[0]);
+
 }
 
 /* bcmsdh_sdmmc interrupt handler for F2 (dummy handler) */

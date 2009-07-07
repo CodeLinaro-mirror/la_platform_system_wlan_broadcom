@@ -6,7 +6,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -24,7 +24,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: wlioctl.h,v 1.601.4.15.2.15.2.10 2009/03/10 18:49:43 Exp $
+ * $Id: wlioctl.h,v 1.601.4.15.2.15.2.13 2009/06/25 14:44:09 Exp $
  */
 
 
@@ -40,17 +40,16 @@
 
 
 
-#ifdef WIFI_ACT_FRAME
+#define ACTION_FRAME_SIZE 1040
+
 typedef struct wl_action_frame {
 	struct ether_addr 	da;
 	uint16 			len;
-	uint8	data[1040];
+	uint32				packetId;
+	uint8				data[ACTION_FRAME_SIZE];
 } wl_action_frame_t;
 
 #define WL_WIFI_ACTION_FRAME_SIZE sizeof(struct wl_action_frame)
-
-#endif	
-
 
 
 #define BWL_DEFAULT_PACKING
@@ -61,9 +60,10 @@ typedef struct wl_action_frame {
 #define RWL_WIFI_OUI_BYTE2		0x4C
 #define RWL_WIFI_OUI_BYTE3		0x0F
 #define RWL_WIFI_ACTION_FRAME_SIZE	sizeof(struct dot11_action_wifi_vendor_specific)
+#define RWL_WIFI_DEFAULT                0x00
 #define RWL_WIFI_FIND_MY_PEER		0x09 
 #define RWL_WIFI_FOUND_PEER		0x0A 
-#define ACTION_WIFI_FRAG_TYPE		0x55 
+#define RWL_ACTION_WIFI_FRAG_TYPE	0x55 
 
 
 
@@ -210,6 +210,9 @@ typedef struct wl_join_params {
 	wlc_ssid_t ssid;
 	wl_assoc_params_t params;	
 } wl_join_params_t;
+
+#define WLC_CNTRY_BUF_SZ	4		
+
 #define WL_JOIN_PARAMS_FIXED_SIZE 	(sizeof(wl_join_params_t) - sizeof(chanspec_t))
 
 

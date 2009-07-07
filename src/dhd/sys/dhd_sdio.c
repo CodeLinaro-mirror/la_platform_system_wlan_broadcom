@@ -3,7 +3,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_sdio.c,v 1.157.2.27.2.36.4.47 2009/04/29 17:46:28 Exp $
+ * $Id: dhd_sdio.c,v 1.157.2.27.2.36.4.54 2009/06/29 19:53:42 Exp $
  */
 
 #include <typedefs.h>
@@ -59,6 +59,11 @@
 #include <dhdioctl.h>
 #include <sdiovar.h>
 
+#if defined(BCMLXSDMMC)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
+#include <linux/wakelock.h>
+#endif /*  LinuxVer */
+#endif /* BCMLXSDMMC */
 #define QLEN		128	/* bulk rx and tx queue lengths */
 #define FCHI		((QLEN) - 10)
 #define FCLOW		((FCHI)/2)
@@ -1201,10 +1206,6 @@ dhd_bus_txctl(struct dhd_bus *bus, uchar *msg, uint msglen)
 
 	ASSERT(ISALIGNED((uintptr)frame, 2));
 
-#ifdef BCMLXSDMMC
-	/* Claim SD Host Controller and retain lock. */
-	bcmsdh_claim_host_and_lock(sdh);
-#endif /* BCMLXSDMMC */
 
 	/* Need to lock here to protect txseq and SDIO tx calls */
 	dhd_os_sdlock(bus->dhd);
@@ -1270,10 +1271,6 @@ dhd_bus_txctl(struct dhd_bus *bus, uchar *msg, uint msglen)
 	}
 
 	dhd_os_sdunlock(bus->dhd);
-#ifdef BCMLXSDMMC
-	/* Release SD Host Controller and unlock. */
-	bcmsdh_release_host_and_unlock(bus->sdh);
-#endif /* BCMLXSDMMC */
 
 	if (ret)
 		bus->dhd->tx_ctlerrs++;
@@ -1412,7 +1409,7 @@ dhd_bus_dump(dhd_pub_t *dhdp, struct bcmstrbuf *strbuf)
 	dhd_bus_t *bus = dhdp->bus;
 
 	bcm_bprintf(strbuf, "Bus SDIO structure:\n");
-	bcm_bprintf(strbuf, "hostintmask 0x%08x intstatus 0x%08xn sdpcm_ver %d\n",
+	bcm_bprintf(strbuf, "hostintmask 0x%08x intstatus 0x%08x sdpcm_ver %d\n",
 	            bus->hostintmask, bus->intstatus, bus->sdpcm_ver);
 	bcm_bprintf(strbuf, "fcstate %d qlen %d tx_seq %d rxskip %d rxlen %d rx_seq %d\n",
 	            bus->fcstate, pktq_len(&bus->txq), bus->tx_seq, bus->rxskip,
@@ -3865,19 +3862,10 @@ dhd_bus_dpc(struct dhd_bus *bus)
 #ifdef SDIO_ISR_THREAD
 	bool resched;
 
-#ifdef BCMLXSDMMC
-	/* Claim SD Host Controller and retain lock. */
-	bcmsdh_claim_host_and_lock(bus->sdh);
-#endif /* BCMLXSDMMC */
-
 	/* Call the DPC directly. */
 	DHD_TRACE(("Calling dhdsdio_dpc() from %s\n", __FUNCTION__));
 	resched = dhdsdio_dpc(bus);
 
-#ifdef BCMLXSDMMC
-	/* Release SD Host Controller and unlock. */
-	bcmsdh_release_host_and_unlock(bus->sdh);
-#endif /* BCMLXSDMMC */
 	return resched;
 #else
 	return dhdsdio_dpc(bus);
@@ -4181,11 +4169,6 @@ dhd_bus_watchdog(dhd_pub_t *dhdp)
 	if (bus->sleeping)
 		return FALSE;
 
-#ifdef BCMLXSDMMC
-	/* Claim SD Host Controller and retain lock. */
-	bcmsdh_claim_host_and_lock(bus->sdh);
-#endif /* BCMLXSDMMC */
-
 	dhd_os_sdlock(bus->dhd);
 
 	/* Poll period: check device if appropriate. */
@@ -4245,11 +4228,6 @@ dhd_bus_watchdog(dhd_pub_t *dhdp)
 	}
 
 	dhd_os_sdunlock(bus->dhd);
-
-#ifdef BCMLXSDMMC
-	/* Release SD Host Controller and unlock. */
-	bcmsdh_release_host_and_unlock(bus->sdh);
-#endif /* BCMLXSDMMC */
 
 	return bus->ipend;
 }
@@ -4412,6 +4390,12 @@ dhdsdio_probe(uint16 venid, uint16 devid, uint16 bus_no, uint16 slot,
 		goto fail;
 	}
 
+#if defined(BCMLXSDMMC)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
+	/* Init lock suspend to prevent kernel going to suspend */
+	wake_lock_init(&bus->dhd->wake_lock, WAKE_LOCK_SUSPEND, "dhd_present");
+#endif /*  LinuxVer */
+#endif /* BCMLXSDMMC */
 	if (!(dhdsdio_probe_init(bus, osh, sdh))) {
 		DHD_ERROR(("%s: dhdsdio_probe_init failed\n", __FUNCTION__));
 		goto fail;
@@ -4430,6 +4414,14 @@ dhdsdio_probe(uint16 venid, uint16 devid, uint16 bus_no, uint16 slot,
 	DHD_INFO(("%s: completed!!\n", __FUNCTION__));
 
 
+	/* if firmware path present try to download and bring up bus */
+	if ((ret = dhd_bus_start(bus->dhd)) == -1) {
+		DHD_TRACE(("%s: warning : check if firmware was provided\n", __FUNCTION__));
+	}
+	else if (ret == BCME_NOTUP)  {
+		DHD_ERROR(("%s: dongle is not responding\n", __FUNCTION__));
+		goto fail;
+	}
 	/* Ok, have the per-port tell the stack we're open for business */
 	if (dhd_net_attach(bus->dhd, 0) != 0) {
 		DHD_ERROR(("%s: Net attach failed!!\n", __FUNCTION__));
@@ -4721,12 +4713,22 @@ dhdsdio_download_firmware(struct dhd_bus *bus, osl_t *osh, void *sdh)
 	bool ret;
 
 	/* Download the firmware */
+#if defined(BCMLXSDMMC)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
+	wake_lock(&bus->dhd->wake_lock);
+#endif /*  LinuxVer */
+#endif /* BCMLXSDMMC */
 	dhdsdio_clkctl(bus, CLK_AVAIL, FALSE);
 
 	ret = _dhdsdio_download_firmware(bus) == 0;
 
 	dhdsdio_clkctl(bus, CLK_SDONLY, FALSE);
 
+#if defined(BCMLXSDMMC)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
+	wake_unlock(&bus->dhd->wake_lock);
+#endif /*  LinuxVer */
+#endif /* BCMLXSDMMC */
 	return ret;
 }
 
@@ -5191,6 +5193,9 @@ dhd_bus_devreset(dhd_pub_t *dhdp, uint8 flag)
 
 	if (flag == TRUE) {
 		if (!bus->dhd->dongle_reset) {
+			/* save country settinng if was pre-setup with priv ioctl */
+			dhdcdc_query_ioctl(bus->dhd, 0, WLC_GET_COUNTRY,
+				bus->dhd->country_code, sizeof(bus->dhd->country_code));
 			/* Expect app to have torn down any connection before calling */
 			/* Stop the bus, disable F2 */
 			dhd_bus_stop(bus, FALSE);

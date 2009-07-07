@@ -1,7 +1,7 @@
 /*
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -21,7 +21,7 @@
  *
  * Fundamental types and constants relating to 802.11
  *
- * $Id: 802.11.h,v 9.219.4.1.4.5.20.6 2009/03/05 21:13:45 Exp $
+ * $Id: 802.11.h,v 9.219.4.1.4.5.20.8 2009/06/25 14:46:22 Exp $
  */
 
 
@@ -1361,7 +1361,6 @@ typedef struct vndr_ie vndr_ie_t;
 #define VNDR_IE_HDR_LEN		2	
 #define VNDR_IE_MIN_LEN		3	
 #define VNDR_IE_MAX_LEN		256	
-
 
 
 #define WPA_VERSION		1	

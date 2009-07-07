@@ -3,7 +3,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_common.c,v 1.5.6.8.2.8.2.23 2009/04/29 23:58:32 Exp $
+ * $Id: dhd_common.c,v 1.5.6.8.2.8.2.25 2009/06/05 23:42:50 Exp $
  */
 #include <typedefs.h>
 #include <osl.h>
@@ -461,6 +461,8 @@ wl_show_host_event(wl_event_msg_t *event, void *event_data)
 		{WLC_E_UNICAST_DECODE_ERROR, "UNICAST_DECODE_ERROR"},
 		{WLC_E_MULTICAST_DECODE_ERROR, "MULTICAST_DECODE_ERROR"},
 		{WLC_E_TRACE, "TRACE"},
+		{WLC_E_ACTION_FRAME, "ACTION FRAME"},
+		{WLC_E_ACTION_FRAME_COMPLETE, "ACTION FRAME TX COMPLETE"},
 		{WLC_E_IF, "IF"},
 		{WLC_E_RSSI, "RSSI"},
 		{WLC_E_PFN_SCAN_COMPLETE, "SCAN_COMPLETE"}
@@ -748,7 +750,7 @@ wl_host_event(struct dhd_info *dhd, int *ifidx, void *pktdata,
 				{
 					if (ifevent->action == WLC_E_IF_ADD)
 						dhd_add_if(dhd, ifevent->ifidx,
-						            NULL, event->ifname);
+							   NULL, event->ifname, pvt_data->eth.ether_dhost);
 					else
 						dhd_del_if(dhd, ifevent->ifidx);
 				} else {
@@ -762,7 +764,7 @@ wl_host_event(struct dhd_info *dhd, int *ifidx, void *pktdata,
 		case WLC_E_DEAUTH_IND:
 		case WLC_E_DISASSOC:
 		case WLC_E_DISASSOC_IND:
-			DHD_ERROR(("%s: Link event %d, flags %x, status %x\n",
+			DHD_EVENT(("%s: Link event %d, flags %x, status %x\n",
 			           __FUNCTION__, type, flags, status));
 		default:
 			*ifidx = dhd_ifname2idx(dhd, event->ifname);

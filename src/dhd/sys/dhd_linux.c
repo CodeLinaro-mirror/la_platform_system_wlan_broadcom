@@ -4,7 +4,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -22,7 +22,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_linux.c,v 1.65.4.9.2.13.6.35 2009/04/30 00:02:55 Exp $
+ * $Id: dhd_linux.c,v 1.65.4.9.2.13.6.41 2009/06/29 19:55:29 Exp $
  */
 
 #include <typedefs.h>
@@ -60,6 +60,12 @@
 MODULE_LICENSE("GPL v2");
 #endif /* LinuxVer */
 
+#if defined(BCMLXSDMMC)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
+#include <linux/wakelock.h>
+#endif /*  LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27) */
+#endif /* BCMLXSDMMC */
+
 #if LINUX_VERSION_CODE == KERNEL_VERSION(2, 6, 15)
 const char *
 print_tainted()
@@ -82,6 +88,7 @@ typedef struct dhd_if {
 	int 			idx;			/* iface idx in dongle */
 	int 			state;			/* interface state */
 	uint 			subunit;		/* subunit */
+	uint8			mac_addr[ETHER_ADDR_LEN];	/* assigned MAC address */
 	bool			attached;		/* Delayed attachment when unset */
 	bool			txflowcontrol;	/* Per interface flow control indicator */
 	char			name[IFNAMSIZ+1]; /* linux interface name */
@@ -452,13 +459,13 @@ dhd_op_if(dhd_if_t *ifp)
 			free_netdev(ifp->net);
 		}
 		/* Allocate etherdev, including space for private structure */
-		if (!(ifp->net = alloc_etherdev(0))) {
+		if (!(ifp->net = alloc_etherdev(sizeof(dhd)))) {
 			DHD_ERROR(("%s: OOM - alloc_etherdev\n", __FUNCTION__));
 			ret = -ENOMEM;
 		}
 		if (ret == 0) {
 			strcpy(ifp->net->name, ifp->name);
-			ifp->net->priv = dhd;
+			memcpy(netdev_priv(ifp->net), &dhd, sizeof(dhd));
 			if (dhd_net_attach(&dhd->pub, ifp->idx) != 0) {
 				DHD_ERROR(("%s: dhd_net_attach failed\n", __FUNCTION__));
 				ret = -EOPNOTSUPP;
@@ -519,7 +526,7 @@ dhd_set_mac_address(struct net_device *dev, void *addr)
 {
 	int ret = 0;
 
-	dhd_info_t *dhd = (dhd_info_t *)dev->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(dev);
 	struct sockaddr *sa = (struct sockaddr *)addr;
 	int ifidx;
 
@@ -527,38 +534,27 @@ dhd_set_mac_address(struct net_device *dev, void *addr)
 	if (ifidx == DHD_BAD_IF)
 		return -1;
 
+	ASSERT(dhd->sysioc_pid >= 0);
 	memcpy(&dhd->macvalue, sa->sa_data, ETHER_ADDR_LEN);
-	if (BLOCKABLE()) {
-		dhd->set_macaddress = FALSE;
-		ret = _dhd_set_mac_address(dhd, ifidx, &dhd->macvalue);
-	} else if (dhd->sysioc_pid >= 0) {
-		dhd->set_macaddress = TRUE;
-		up(&dhd->sysioc_sem);
-	} else {
-		DHD_ERROR(("%s: non-blockable with no sysioc thread\n", __FUNCTION__));
-	}
+	dhd->set_macaddress = TRUE;
+	up(&dhd->sysioc_sem);
+
 	return ret;
 }
 
 static void
 dhd_set_multicast_list(struct net_device *dev)
 {
-	dhd_info_t *dhd = (dhd_info_t *)dev->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(dev);
 	int ifidx;
 
 	ifidx = dhd_net2idx(dhd, dev);
 	if (ifidx == DHD_BAD_IF)
 		return;
 
-	if (BLOCKABLE()) {
-		dhd->set_multicast = FALSE;
-		_dhd_set_multicast_list(dhd, ifidx);
-	} else if (dhd->sysioc_pid >= 0) {
-		dhd->set_multicast = TRUE;
-		up(&dhd->sysioc_sem);
-	} else {
-		DHD_ERROR(("%s: non-blockable with no sysioc thread\n", __FUNCTION__));
-	}
+	ASSERT(dhd->sysioc_pid >= 0);
+	dhd->set_multicast = TRUE;
+	up(&dhd->sysioc_sem);
 }
 
 int
@@ -604,7 +600,7 @@ dhd_start_xmit(struct sk_buff *skb, struct net_device *net)
 {
 	int ret;
 	void *pktbuf;
-	dhd_info_t *dhd = (dhd_info_t *)net->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(net);
 	int ifidx;
 
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
@@ -792,7 +788,7 @@ dhd_txcomplete(dhd_pub_t *dhdp, void *txp, bool success)
 static struct net_device_stats *
 dhd_get_stats(struct net_device *net)
 {
-	dhd_info_t *dhd = (dhd_info_t *)net->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(net);
 	dhd_if_t *ifp;
 	int ifidx;
 
@@ -1031,7 +1027,7 @@ dhd_toe_set(dhd_info_t *dhd, int ifidx, uint32 toe_ol)
 static void dhd_ethtool_get_drvinfo(struct net_device *net,
                                     struct ethtool_drvinfo *info)
 {
-	dhd_info_t *dhd = (dhd_info_t *)net->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(net);
 
 	sprintf(info->driver, "wl");
 	sprintf(info->version, "%lu", dhd->pub.drv_version);
@@ -1154,7 +1150,7 @@ dhd_ethtool(dhd_info_t *dhd, void *uaddr)
 static int
 dhd_ioctl_entry(struct net_device *net, struct ifreq *ifr, int cmd)
 {
-	dhd_info_t *dhd = (dhd_info_t *)net->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(net);
 	dhd_ioctl_t ioc;
 	int bcmerror = 0;
 	int buflen = 0;
@@ -1261,7 +1257,7 @@ done:
 static int
 dhd_stop(struct net_device *net)
 {
-	dhd_info_t *dhd = (dhd_info_t *)net->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(net);
 
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
 
@@ -1276,11 +1272,12 @@ dhd_stop(struct net_device *net)
 static int
 dhd_open(struct net_device *net)
 {
-	dhd_info_t *dhd = (dhd_info_t *)net->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(net);
 #ifdef TOE
 	uint32 toe_ol;
 #endif
 	int ifidx;
+	int ret;
 
 	ifidx = dhd_net2idx(dhd, net);
 	DHD_TRACE(("%s: ifidx %d\n", __FUNCTION__, ifidx));
@@ -1288,7 +1285,10 @@ dhd_open(struct net_device *net)
 	ASSERT(ifidx == 0);
 
 	/* try to bring up bus */
-	dhd_bus_start(&dhd->pub);
+	if ((ret = dhd_bus_start(&dhd->pub)) != 0) {
+		DHD_ERROR(("%s: failed with code %d\n", __FUNCTION__, ret));
+		return -1;
+	}
 
 	memcpy(net->dev_addr, dhd->pub.mac.octet, ETHER_ADDR_LEN);
 
@@ -1324,7 +1324,7 @@ dhd_osl_detach(osl_t *osh)
 }
 
 int
-dhd_add_if(dhd_info_t *dhd, uint8 ifidx, void *handle, char *name)
+dhd_add_if(dhd_info_t *dhd, uint8 ifidx, void *handle, char *name, uint8 *mac_addr)
 {
 	dhd_if_t *ifp;
 
@@ -1343,16 +1343,14 @@ dhd_add_if(dhd_info_t *dhd, uint8 ifidx, void *handle, char *name)
 	dhd->iflist[ifidx] = ifp;
 	strncpy(ifp->name, name, IFNAMSIZ);
 	ifp->name[IFNAMSIZ] = '\0';
+	if (mac_addr != NULL)
+		memcpy(&ifp->mac_addr, mac_addr, ETHER_ADDR_LEN);
 
 	if (handle == NULL) {
 		ifp->state = WLC_E_IF_ADD;
 		ifp->idx = ifidx;
-		if (BLOCKABLE()) {
-			dhd_op_if(ifp);
-		} else {
-			ASSERT(dhd->sysioc_pid >= 0);
-			up(&dhd->sysioc_sem);
-		}
+		ASSERT(dhd->sysioc_pid >= 0);
+		up(&dhd->sysioc_sem);
 	} else
 		ifp->net = (struct net_device *)handle;
 
@@ -1375,12 +1373,8 @@ dhd_del_if(dhd_info_t *dhd, uint8 ifidx)
 
 	ifp->state = WLC_E_IF_DEL;
 	ifp->idx = ifidx;
-	if (BLOCKABLE()) {
-		dhd_op_if(ifp);
-	} else {
-		ASSERT(dhd->sysioc_pid >= 0);
-		up(&dhd->sysioc_sem);
-	}
+	ASSERT(dhd->sysioc_pid >= 0);
+	up(&dhd->sysioc_sem);
 }
 
 dhd_pub_t *
@@ -1390,18 +1384,29 @@ dhd_attach(osl_t *osh, struct dhd_bus *bus, uint bus_hdrlen)
 	struct net_device *net;
 
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
+	/* updates firmware nvram path if it was provided as module paramters */
+	if ((firmware_path != NULL) && (firmware_path[0] != '\0'))
+		strcpy(fw_path, firmware_path);
+	if ((nvram_path != NULL) && (nvram_path[0] != '\0'))
+		strcpy(nv_path, nvram_path);
 
 	/* Allocate etherdev, including space for private structure */
-	if (!(net = alloc_etherdev(sizeof(dhd_info_t)))) {
+	if (!(net = alloc_etherdev(sizeof(dhd)))) {
 		DHD_ERROR(("%s: OOM - alloc_etherdev\n", __FUNCTION__));
 		goto fail;
 	}
-	dhd = (dhd_info_t *)net->priv;
+
+	/* Allocate primary dhd_info */
+	if (!(dhd = MALLOC(osh, sizeof(dhd_info_t)))) {
+		DHD_ERROR(("%s: OOM - alloc dhd_info\n", __FUNCTION__));
+		goto fail;
+	}
+
 	memset(dhd, 0, sizeof(dhd_info_t));
 
 	dhd->pub.osh = osh;
 
-	if (dhd_add_if(dhd, 0, (void *)net, net->name) == DHD_BAD_IF)
+	if (dhd_add_if(dhd, 0, (void *)net, net->name, NULL) == DHD_BAD_IF)
 		goto fail;
 
 	net->open = NULL;
@@ -1477,9 +1482,16 @@ dhd_attach(osl_t *osh, struct dhd_bus *bus, uint bus_hdrlen)
 		dhd->sysioc_pid = -1;
 	}
 
+	/*
+	 * Save the dhd_info into the priv
+	 */
+	memcpy(netdev_priv(net), &dhd, sizeof(dhd));
+
 	return &dhd->pub;
 
 fail:
+	if (net)
+		free_netdev(net);
 	if (dhd)
 		dhd_detach(&dhd->pub);
 
@@ -1534,11 +1546,35 @@ dhd_bus_start(dhd_pub_t *dhdp)
 }
 
 int
+dhd_iovar(dhd_pub_t *pub, int ifidx, char *name, char *cmd_buf, uint cmd_len, int set)
+{
+	char buf[strlen(name) + 1 + cmd_len];
+	int len = sizeof(buf);
+	wl_ioctl_t ioc;
+	int ret;
+
+	len = bcm_mkiovar(name, cmd_buf, cmd_len, buf, len);
+
+	memset(&ioc, 0, sizeof(ioc));
+
+	ioc.cmd = set? WLC_SET_VAR : WLC_GET_VAR;
+	ioc.buf = buf;
+	ioc.len = len;
+	ioc.set = set;
+
+	ret = dhd_prot_ioctl(pub, ifidx, &ioc, ioc.buf, ioc.len);
+	if (!set && ret >= 0)
+		memcpy(cmd_buf, buf, cmd_len);
+
+	return ret;
+}
+
+int
 dhd_net_attach(dhd_pub_t *dhdp, int ifidx)
 {
 	dhd_info_t *dhd = (dhd_info_t*)dhdp->info;
 	struct net_device *net;
-	uint8 temp_ethaddr[6] = { 0x00, 0x90, 0x4c, 0x11, 0x22, 0x33 };
+	uint8 temp_addr[ETHER_ADDR_LEN] = { 0x00, 0x90, 0x4c, 0x11, 0x22, 0x33 };
 
 	DHD_TRACE(("%s: ifidx %d\n", __FUNCTION__, ifidx));
 
@@ -1554,8 +1590,13 @@ dhd_net_attach(dhd_pub_t *dhdp, int ifidx)
 		 */
 		net->open = dhd_open;
 		net->stop = dhd_stop;
-	} else
+	} else {
 		net->open = net->stop = NULL;
+		/*
+		 * We have to use the primary MAC for virtual interfaces
+		 */
+		memcpy(temp_addr, dhd->iflist[ifidx]->mac_addr, ETHER_ADDR_LEN);
+	}
 	net->get_stats = dhd_get_stats;
 	net->do_ioctl = dhd_ioctl_entry;
 	net->hard_start_xmit = dhd_start_xmit;
@@ -1577,7 +1618,7 @@ dhd_net_attach(dhd_pub_t *dhdp, int ifidx)
 
 	dhd->pub.rxsz = net->mtu + net->hard_header_len;
 
-	memcpy(net->dev_addr, temp_ethaddr, ETHER_ADDR_LEN);
+	memcpy(net->dev_addr, temp_addr, ETHER_ADDR_LEN);
 
 	if (register_netdev(net) != 0) {
 		DHD_ERROR(("couldn't register the net device\n"));
@@ -1586,19 +1627,7 @@ dhd_net_attach(dhd_pub_t *dhdp, int ifidx)
 
 	printf("%s: Broadcom Dongle Host Driver\n", net->name);
 
-	/* updates firmware nvram path if it was provided as module paramters */
-	if ((firmware_path != NULL) && (firmware_path[0] != '\0'))
-		strcpy(fw_path, firmware_path);
-	if ((nvram_path != NULL) && (nvram_path[0] != '\0'))
-		strcpy(nv_path, nvram_path);
-
-	/* if firmware path present try to download and bring up bus */
-	if (dhd_bus_start(dhdp) != 0) {
-		DHD_TRACE(("%s: warning : check if firmware was provided\n", __FUNCTION__));
-	}
-
 	return 0;
-
 fail:
 	net->open = NULL;
 	return BCME_ERROR;
@@ -1632,6 +1661,12 @@ dhd_detach(dhd_pub_t *dhdp)
 	if (dhd) {
 		dhd_if_t *ifp;
 		int i;
+
+#if defined(BCMLXSDMMC)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
+		wake_lock_destroy(&dhd->pub.wake_lock);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27) */
+#endif /* BCMLXSDMMC */
 
 		for (i = 1; i < DHD_MAX_IFS; i++)
 			if (dhd->iflist[i])
@@ -1675,6 +1710,7 @@ dhd_detach(dhd_pub_t *dhdp)
 
 		free_netdev(ifp->net);
 		MFREE(dhd->pub.osh, ifp, sizeof(*ifp));
+		MFREE(dhd->pub.osh, dhd, sizeof(*dhd));
 	}
 }
 
@@ -1686,8 +1722,7 @@ dhd_module_init(void)
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
 
 	/* Sanity check on the module parameters */
-	do
-	{
+	do {
 		/* Both watchdog and DPC as tasklets are ok */
 		if ((dhd_watchdog_prio < 0) && (dhd_dpc_prio < 0))
 			break;
@@ -1917,7 +1952,7 @@ struct iw_statistics *
 dhd_get_wireless_stats(struct net_device *dev)
 {
 	int res = 0;
-	dhd_info_t *dhd = (dhd_info_t *)dev->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(dev);
 
 	res = wl_iw_get_wireless_stats(dev, &dhd->iw.wstats);
 
@@ -1970,7 +2005,7 @@ dhd_get_pend_8021x_cnt(dhd_info_t *dhd)
 int
 dhd_wait_pend8021x(struct net_device *dev)
 {
-	dhd_info_t *dhd = (dhd_info_t *)dev->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(dev);
 	int timeout = 10 * HZ / 1000;
 	int ntimes = MAX_WAIT_FOR_8021X_TX;
 	int pend = dhd_get_pend_8021x_cnt(dhd);
@@ -1989,7 +2024,7 @@ dhd_wait_pend8021x(struct net_device *dev)
 int
 dhd_dev_reset(struct net_device *dev, uint8 flag)
 {
-	dhd_info_t *dhd = (dhd_info_t *)dev->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(dev);
 
 	dhd_bus_devreset(&dhd->pub, flag);
 
@@ -2001,7 +2036,7 @@ dhd_dev_reset(struct net_device *dev, uint8 flag)
 void
 dhd_dev_init_ioctl(struct net_device *dev)
 {
-	dhd_info_t *dhd = (dhd_info_t *)dev->priv;
+	dhd_info_t *dhd = *(dhd_info_t **)netdev_priv(dev);
 
 	dhd_preinit_ioctls(&dhd->pub);
 }

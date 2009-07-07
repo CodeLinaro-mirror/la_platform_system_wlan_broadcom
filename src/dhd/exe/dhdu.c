@@ -3,7 +3,7 @@
  *
  * Copyright (C) 1999-2009, Broadcom Corporation
  * 
- *      Unless you and Broadcom execute a separate written software license
+ *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
  * under the terms of the GNU General Public License version 2 (the "GPL"),
  * available at http://www.broadcom.com/licenses/GPLv2.php, with the
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhdu.c,v 1.52.2.10.2.6.16.10 2009/04/28 00:12:25 Exp $
+ * $Id: dhdu.c,v 1.52.2.10.2.6.16.11 2009/05/20 19:45:07 Exp $
  */
 
 /* For backwards compatibility, the absense of the define 'BWL_NO_FILESYSTEM_SUPPORT'
@@ -2139,9 +2139,9 @@ dhd_printlasterror(void *dhd)
 {
 	char *cmd[2] = {"bcmerrorstr"};
 	if (dhd_var_get(dhd, NULL, cmd) != 0) {
-	  fprintf(stderr, "%s: \nError getting the last error\n", dhdu_av0);
+		fprintf(stderr, "%s: \nError getting the last error\n", dhdu_av0);
 	} else {
-	  fprintf(stderr, "%s: %s\n", dhdu_av0, buf);
+		fprintf(stderr, "%s: %s\n", dhdu_av0, buf);
 	}
 }
 
@@ -2283,7 +2283,7 @@ dhd_varstr(void *dhd, cmd_t *cmd, char **argv)
 		return (0);
 	} else {
 		str = *argv;
-		/* str length include NULL */
-		return dhd_var_setbuf(dhd, cmd->name, str, (strlen(str)+1));
+		/* str length includes the NUL */
+		return dhd_var_setbuf(dhd, cmd->name, str, strlen(str) + 1);
 	}
 }
