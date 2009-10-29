@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_common.c,v 1.5.6.8.2.8.2.25 2009/06/05 23:42:50 Exp $
+ * $Id: dhd_common.c,v 1.5.6.8.2.8.2.33 2009/09/29 00:09:57 Exp $
  */
 #include <typedefs.h>
 #include <osl.h>
@@ -48,7 +48,7 @@ uint32 dhd_conn_status;
 uint32 dhd_conn_reason;
 
 #ifdef DHD_DEBUG
-const char dhd_version[] = "Dongle Host Driver, version " EPI_VERSION_STR "\nCompiled on " \
+const char dhd_version[] = "Dongle Host Driver, version " EPI_VERSION_STR "\nCompiled on "
 	__DATE__ " at " __TIME__;
 #else
 const char dhd_version[] = "Dongle Host Driver, version " EPI_VERSION_STR;
@@ -158,8 +158,8 @@ dhd_dump(dhd_pub_t *dhdp, char *buf, int buflen)
 }
 
 static int
-dhd_doiovar(dhd_pub_t * dhd_pub, const bcm_iovar_t *vi, uint32 actionid, const char *name, \
-			void *params, int plen, void *arg, int len, int val_size)
+dhd_doiovar(dhd_pub_t *dhd_pub, const bcm_iovar_t *vi, uint32 actionid,
+	const char *name, void *params, int plen, void *arg, int len, int val_size)
 {
 	int bcmerror = 0;
 	int32 int_val = 0;
@@ -270,10 +270,10 @@ void dhd_store_conn_status(uint32 event, uint32 status, uint32 reason)
 }
 
 static int
-dhd_iovar_op(dhd_pub_t * dhd_pub, const char *name, \
+dhd_iovar_op(dhd_pub_t *dhd_pub, const char *name,
 			 void *params, int plen, void *arg, int len, bool set)
-
-{	int bcmerror = 0;
+{
+	int bcmerror = 0;
 	int val_size;
 	const bcm_iovar_t *vi = NULL;
 	uint32 actionid;
@@ -295,7 +295,7 @@ dhd_iovar_op(dhd_pub_t * dhd_pub, const char *name, \
 		goto exit;
 	}
 
-	DHD_CTL(("%s: %s %s, len %d plen %d\n", __FUNCTION__, \
+	DHD_CTL(("%s: %s %s, len %d plen %d\n", __FUNCTION__,
 			 name, (set ? "set" : "get"), len, plen));
 
 	/* set up 'params' pointer in case this is a set command so that
@@ -370,20 +370,20 @@ dhd_ioctl(dhd_pub_t * dhd_pub, dhd_ioctl_t *ioc, void * buf, uint buflen)
 
 		/* not in generic table, try protocol module */
 		if (ioc->cmd == DHD_GET_VAR)
-			bcmerror = dhd_prot_iovar_op(dhd_pub, buf, arg, \
+			bcmerror = dhd_prot_iovar_op(dhd_pub, buf, arg,
 				arglen, buf, buflen, IOV_GET);
 		else
-			bcmerror = dhd_prot_iovar_op(dhd_pub, buf, \
+			bcmerror = dhd_prot_iovar_op(dhd_pub, buf,
 				NULL, 0, arg, arglen, IOV_SET);
 		if (bcmerror != BCME_UNSUPPORTED)
 			break;
 
 		/* if still not found, try bus module */
 		if (ioc->cmd == DHD_GET_VAR)
-			bcmerror = dhd_bus_iovar_op(dhd_pub, buf, \
+			bcmerror = dhd_bus_iovar_op(dhd_pub, buf,
 				arg, arglen, buf, buflen, IOV_GET);
 		else
-			bcmerror = dhd_bus_iovar_op(dhd_pub, buf, \
+			bcmerror = dhd_bus_iovar_op(dhd_pub, buf,
 				NULL, 0, arg, arglen, IOV_SET);
 
 		break;
@@ -397,7 +397,7 @@ dhd_ioctl(dhd_pub_t * dhd_pub, dhd_ioctl_t *ioc, void * buf, uint buflen)
 }
 
 #ifdef APSTA_PINGTEST
-struct ether_addr guest_eas[MAX_GUEST] = {};
+struct ether_addr guest_eas[MAX_GUEST];
 #endif
 
 #ifdef SHOW_EVENTS
@@ -746,11 +746,13 @@ wl_host_event(struct dhd_info *dhd, int *ifidx, void *pktdata,
 			{
 				dhd_if_event_t *ifevent = (dhd_if_event_t *)event_data;
 
+				printf("WLC_E_IF: ifevent->action = %d\n", ifevent->action);
 				if (ifevent->ifidx > 0 && ifevent->ifidx < DHD_MAX_IFS)
 				{
 					if (ifevent->action == WLC_E_IF_ADD)
 						dhd_add_if(dhd, ifevent->ifidx,
-							   NULL, event->ifname, pvt_data->eth.ether_dhost);
+							NULL, event->ifname,
+							pvt_data->eth.ether_dhost);
 					else
 						dhd_del_if(dhd, ifevent->ifidx);
 				} else {
@@ -759,6 +761,10 @@ wl_host_event(struct dhd_info *dhd, int *ifidx, void *pktdata,
 				}
 			}
 			break;
+#ifdef P2P
+		case WLC_E_NDIS_LINK:
+			break;
+#endif
 		case WLC_E_LINK:
 		case WLC_E_DEAUTH:
 		case WLC_E_DEAUTH_IND:
@@ -766,6 +772,7 @@ wl_host_event(struct dhd_info *dhd, int *ifidx, void *pktdata,
 		case WLC_E_DISASSOC_IND:
 			DHD_EVENT(("%s: Link event %d, flags %x, status %x\n",
 			           __FUNCTION__, type, flags, status));
+			/* Fall thru and continue */
 		default:
 			*ifidx = dhd_ifname2idx(dhd, event->ifname);
 			DHD_EVENT(("%s: event %d, idx %d\n", __FUNCTION__, type, *ifidx));
@@ -793,4 +800,20 @@ wl_event_to_host_order(wl_event_msg_t * evt)
 	evt->auth_type = ntoh32(evt->auth_type);
 	evt->datalen = ntoh32(evt->datalen);
 	evt->version = ntoh16(evt->version);
+}
+
+
+/* send up locally generated event */
+void
+dhd_sendup_event_common(dhd_pub_t *dhdp, wl_event_msg_t *event, void *data)
+{
+	switch (ntoh32(event->event_type)) {
+
+	default:
+		break;
+	}
+
+
+	/* Call per-port handler. */
+	dhd_sendup_event(dhdp, event, data);
 }

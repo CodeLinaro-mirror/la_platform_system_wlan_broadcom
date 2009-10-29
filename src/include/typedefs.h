@@ -18,7 +18,7 @@
  *      Notwithstanding the above, under no circumstances may you combine this
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
- * $Id: typedefs.h,v 1.85.34.1.16.3 2008/12/19 05:29:50 Exp $
+ * $Id: typedefs.h,v 1.85.34.1.16.4 2009/09/09 20:58:00 Exp $
  */
 
 
@@ -204,6 +204,19 @@ typedef signed int	int32;
 typedef signed long long int64;
 #endif
 
+#ifndef TYPEDEF_CPLXSHORT
+typedef struct {
+	int16 x, y;
+} ComplexShort;
+#endif
+
+#ifndef TYPEDEF_CPLXINT
+typedef struct {
+	int32 x, y;
+} ComplexInt;
+#endif
+
+
 
 
 #ifndef TYPEDEF_FLOAT32
@@ -296,6 +309,9 @@ typedef float64 float_t;
 #undef TYPEDEF_FLOAT32
 #undef TYPEDEF_FLOAT64
 #undef TYPEDEF_FLOAT_T
+#undef TYPEDEF_CPLXSHORT
+#undef TYPEDEF_CPLXINT
+
 
 #endif 
 

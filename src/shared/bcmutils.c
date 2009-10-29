@@ -20,7 +20,7 @@
  *      Notwithstanding the above, under no circumstances may you combine this
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
- * $Id: bcmutils.c,v 1.210.4.5.2.4.16.3 2009/06/25 14:47:29 Exp $
+ * $Id: bcmutils.c,v 1.210.4.5.2.4.16.4 2009/07/13 18:04:07 Exp $
  */
 
 #include <typedefs.h>
@@ -1499,6 +1499,7 @@ bcm_format_hex(char *str, const void *bytes, int len)
 	}
 	return (int)(p - str);
 }
+#endif 
 
 /* pretty hex print a contiguous buffer */
 void
@@ -1526,7 +1527,6 @@ prhex(const char *msg, uchar *buf, uint nbytes)
 	if (p != line)
 		printf("%s\n", line);
 }
-#endif 
 
 
 /* Produce a human-readable string for boardrev */

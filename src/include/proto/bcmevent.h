@@ -24,7 +24,7 @@
  *
  * Dependencies: proto/bcmeth.h
  *
- * $Id: bcmevent.h,v 9.34.4.1.2.3.2.6 2009/06/04 17:18:59 Exp $
+ * $Id: bcmevent.h,v 9.34.4.1.2.3.2.8 2009/09/29 16:26:40 Exp $
  *
  */
 
@@ -130,7 +130,8 @@ typedef BWL_PRE_PACKED_STRUCT struct bcm_event {
 #define WLC_E_PFN_SCAN_COMPLETE	57	
 #define WLC_E_ACTION_FRAME      58      
 #define WLC_E_ACTION_FRAME_COMPLETE 59  
-#define WLC_E_LAST		60	
+#define WLC_E_ESCAN_RESULT 69 
+#define WLC_E_LAST		70	
 
 
 
@@ -157,6 +158,9 @@ typedef BWL_PRE_PACKED_STRUCT struct bcm_event {
 #define WLC_E_REASON_DEAUTH		2	
 #define WLC_E_REASON_DISASSOC		3	
 #define WLC_E_REASON_BCNS_LOST		4	
+#define WLC_E_REASON_MINTXRATE		9	
+#define WLC_E_REASON_TXFAIL		10	
+
 #define WLC_E_REASON_FAST_ROAM_FAILED	5	
 #define WLC_E_REASON_DIRECTED_ROAM	6	
 #define WLC_E_REASON_TSPEC_REJECTED	7	
@@ -200,6 +204,12 @@ typedef BWL_PRE_PACKED_STRUCT struct bcm_event {
 
 #define WLC_E_IF_ADD		1	
 #define WLC_E_IF_DEL		2	
+
+
+#define WLC_E_LINK_BCN_LOSS	1	
+#define WLC_E_LINK_DISASSOC	2	
+#define WLC_E_LINK_ASSOC_REC	3	
+#define WLC_E_LINK_BSSCFG_DIS	4	
 
 
 #include <packed_section_end.h>

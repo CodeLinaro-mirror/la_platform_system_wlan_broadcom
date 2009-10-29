@@ -24,7 +24,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: wlioctl.h,v 1.601.4.15.2.15.2.13 2009/06/25 14:44:09 Exp $
+ * $Id: wlioctl.h,v 1.601.4.15.2.15.2.20 2009/09/29 16:26:39 Exp $
  */
 
 
@@ -142,6 +142,7 @@ typedef struct wl_scan_params {
 
 #define WL_SCAN_ACTION_START      1
 #define WL_SCAN_ACTION_CONTINUE   2
+#define WL_SCAN_ACTION_ABORT      3
 
 #define ISCAN_REQ_VERSION 1
 
@@ -169,6 +170,27 @@ typedef struct wl_scan_results {
 #define WL_SCAN_RESULTS_PARTIAL	1
 #define WL_SCAN_RESULTS_PENDING	2
 #define WL_SCAN_RESULTS_ABORTED	3
+
+#define ESCAN_REQ_VERSION 1
+
+typedef struct wl_escan_params {
+	uint32 version;
+	uint16 action;
+	uint16 sync_id;
+	wl_scan_params_t params;
+} wl_escan_params_t;
+
+#define WL_ESCAN_PARAMS_FIXED_SIZE (OFFSETOF(wl_escan_params_t, params) + sizeof(wlc_ssid_t))
+
+typedef struct wl_escan_result {
+	uint32 buflen;
+	uint32 version;
+	uint16 sync_id;
+	uint16 bss_count;
+	wl_bss_info_t bss_info[1];
+} wl_escan_result_t;
+
+#define WL_ESCAN_RESULTS_FIXED_SIZE (sizeof(wl_escan_result_t) - sizeof(wl_bss_info_t))
 
 
 typedef struct wl_iscan_results {
@@ -249,6 +271,9 @@ typedef enum sup_auth_status {
 #define CRYPTO_ALGO_AES_OCB_MSDU	5
 #define CRYPTO_ALGO_AES_OCB_MPDU	6
 #define CRYPTO_ALGO_NALG		7
+#ifdef BCMWAPI_WPI
+#define CRYPTO_ALGO_SMS4		11
+#endif 
 
 #define WSEC_GEN_MIC_ERROR	0x0001
 #define WSEC_GEN_REPLAY		0x0002
@@ -299,6 +324,9 @@ typedef struct {
 #define AES_ENABLED		0x0004
 #define WSEC_SWFLAG		0x0008
 #define SES_OW_ENABLED		0x0040	
+#ifdef BCMWAPI_WPI
+#define SMS4_ENABLED		0x0100
+#endif 
 
 
 #define WPA_AUTH_DISABLED	0x0000	
@@ -310,6 +338,9 @@ typedef struct {
 #define WPA2_AUTH_PSK		0x0080	
 #define BRCM_AUTH_PSK           0x0100  
 #define BRCM_AUTH_DPT		0x0200	
+#ifdef BCMWAPI_WPI
+#define WPA_AUTH_WAPI		0x0400	
+#endif 
 
 
 #define	MAXPMKID		16
@@ -700,6 +731,11 @@ typedef struct wl_ioctl {
 
 
 
+#define WL_AUTH_OPEN_SYSTEM		0	
+#define WL_AUTH_SHARED_KEY		1	
+#define WL_AUTH_OPEN_SHARED		2	
+
+
 #define WL_RADIO_SW_DISABLE		(1<<0)
 #define WL_RADIO_HW_DISABLE		(1<<1)
 #define WL_RADIO_MPC_DISABLE		(1<<2)
@@ -948,9 +984,11 @@ typedef struct {
 
 
 
+
 #define WL_JOIN_PREF_RSSI	1	
 #define WL_JOIN_PREF_WPA	2	
 #define WL_JOIN_PREF_BAND	3	
+#define WL_JOIN_PREF_RSSI_DELTA	4	
 
 
 #define WLJP_BAND_ASSOC_PREF	255	
@@ -966,6 +1004,7 @@ struct tsinfo_arg {
 #define	NFIFO			6	
 
 #define	WL_CNT_T_VERSION	5	
+#define	WL_CNT_EXT_T_VERSION	1
 
 typedef struct {
 	uint16	version;	
@@ -1215,7 +1254,8 @@ typedef struct {
 #define WLC_ROAM_TRIGGER_DEFAULT	0 
 #define WLC_ROAM_TRIGGER_BANDWIDTH	1 
 #define WLC_ROAM_TRIGGER_DISTANCE	2 
-#define WLC_ROAM_TRIGGER_MAX_VALUE	2 
+#define WLC_ROAM_TRIGGER_AUTO		3 
+#define WLC_ROAM_TRIGGER_MAX_VALUE	3 
 
 
 enum {
@@ -1593,6 +1633,22 @@ typedef struct wl_rssi_event {
 	
 	int8 rssi_levels[MAX_RSSI_LEVELS];
 } wl_rssi_event_t;
+
+
+typedef struct {
+	ComplexShort Vpapd;
+	ComplexShort Vpapd_openTR;
+	int16 Pdelta_fwd;
+	int16 Pdelta_fbk;
+	int16 Pdelta_fwd_qQ;
+	int16 Pdelta_fbk_qQ;
+	int16 calc_vswr_correction;
+	int16 applied_vswr_correction;
+	uint8 vswr_cal_en;
+	uint8 vswr_corr_en;
+	uint8 vswr_corr_max; 
+	int16 vswr_corr_bias;
+} lpphy_vswr_cal_t;
 
 
 

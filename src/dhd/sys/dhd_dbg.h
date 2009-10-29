@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_dbg.h,v 1.5.6.2.4.2.28.2 2009/01/16 02:39:00 Exp $
+ * $Id: dhd_dbg.h,v 1.5.6.2.4.2.28.3 2009/10/05 05:54:04 Exp $
  */
 
 #ifndef _dhd_dbg_
@@ -57,7 +57,7 @@
 
 #else /* DHD_DEBUG */
 
-#define DHD_ERROR(args)
+#define DHD_ERROR(args)    	printf args
 #define DHD_TRACE(args)
 #define DHD_INFO(args)
 #define DHD_DATA(args)

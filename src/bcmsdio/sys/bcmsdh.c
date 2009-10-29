@@ -22,7 +22,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdh.c,v 1.35.2.1.4.8.16.6 2009/06/05 00:37:16 Exp $
+ * $Id: bcmsdh.c,v 1.35.2.1.4.8.16.10 2009/10/05 05:55:47 Exp $
  */
 /* ****************** BCMSDH Interface Functions *************************** */
 
@@ -89,14 +89,11 @@ bcmsdh_detach(osl_t *osh, void *sdh)
 {
 	bcmsdh_info_t *bcmsdh = (bcmsdh_info_t *)sdh;
 
-	ASSERT(bcmsdh);
-
-	if (bcmsdh->sdioh) {
-		sdioh_detach(osh, bcmsdh->sdioh);
-		bcmsdh->sdioh = NULL;
-	}
-
-	if (bcmsdh) {
+	if (bcmsdh != NULL) {
+		if (bcmsdh->sdioh) {
+			sdioh_detach(osh, bcmsdh->sdioh);
+			bcmsdh->sdioh = NULL;
+		}
 		MFREE(osh, bcmsdh, sizeof(bcmsdh_info_t));
 	}
 
@@ -192,19 +189,27 @@ bcmsdh_devremove_reg(void *sdh, bcmsdh_cb_fn_t fn, void *argh)
 	return BCME_UNSUPPORTED;
 }
 
+#define SDIOH_API_ACCESS_RETRY_LIMIT	1
 uint8
 bcmsdh_cfg_read(void *sdh, uint fnc_num, uint32 addr, int *err)
 {
 	bcmsdh_info_t *bcmsdh = (bcmsdh_info_t *)sdh;
 	SDIOH_API_RC status;
 	uint8 data = 0;
+	int32 retry = 0;
 
 	if (!bcmsdh)
 		bcmsdh = l_bcmsdh;
 
 	ASSERT(bcmsdh->init_success);
 
-	status = sdioh_cfg_read(bcmsdh->sdioh, fnc_num, addr, (uint8 *)&data);
+	do {
+		if (retry)
+			/* we wait for 1 ms till bus gets settled down */
+			OSL_DELAY(1000);
+
+		status = sdioh_cfg_read(bcmsdh->sdioh, fnc_num, addr, (uint8 *)&data);
+	} while (!SDIOH_API_SUCCESS(status) && retry++ < SDIOH_API_ACCESS_RETRY_LIMIT);
 	if (err)
 		*err = (SDIOH_API_SUCCESS(status) ? 0 : BCME_SDIO_ERROR);
 
@@ -219,13 +224,20 @@ bcmsdh_cfg_write(void *sdh, uint fnc_num, uint32 addr, uint8 data, int *err)
 {
 	bcmsdh_info_t *bcmsdh = (bcmsdh_info_t *)sdh;
 	SDIOH_API_RC status;
+	int32 retry = 0;
 
 	if (!bcmsdh)
 		bcmsdh = l_bcmsdh;
 
 	ASSERT(bcmsdh->init_success);
 
-	status = sdioh_cfg_write(bcmsdh->sdioh, fnc_num, addr, (uint8 *)&data);
+	do {
+		if (retry)
+			/* we wait for 1 ms till bus gets settled down */
+			OSL_DELAY(1000);
+
+		status = sdioh_cfg_write(bcmsdh->sdioh, fnc_num, addr, (uint8 *)&data);
+	} while (!SDIOH_API_SUCCESS(status) && retry++ < SDIOH_API_ACCESS_RETRY_LIMIT);
 	if (err)
 		*err = SDIOH_API_SUCCESS(status) ? 0 : BCME_SDIO_ERROR;
 
@@ -288,7 +300,7 @@ bcmsdh_cis_read(void *sdh, uint func, uint8 *cis, uint length)
 	uint8 *tmp_buf, *tmp_ptr;
 	uint8 *ptr;
 	bool ascii = func & ~0xf;
-	func &= 0xf;
+	func &= 0x7;
 
 	if (!bcmsdh)
 		bcmsdh = l_bcmsdh;

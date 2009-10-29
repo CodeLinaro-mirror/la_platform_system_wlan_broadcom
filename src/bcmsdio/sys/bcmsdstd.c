@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdstd.c,v 1.64.4.1.4.6.4.4 2009/04/13 18:54:43 Exp $
+ * $Id: bcmsdstd.c,v 1.64.4.1.4.6.4.7 2009/09/24 01:28:41 Exp $
  */
 
 #include <typedefs.h>
@@ -35,7 +35,6 @@
 #include <sdioh.h>	/* SDIO Host Controller Specification */
 #include <bcmsdbus.h>	/* bcmsdh to/from specific controller APIs */
 #include <sdiovar.h>	/* ioctl/iovars */
-
 #include <pcicfg.h>
 
 
@@ -59,6 +58,7 @@ uint sd_divisor = 2;			/* Default 48MHz/2 = 24MHz */
 
 uint sd_power = 1;		/* Default to SD Slot powered ON */
 uint sd_clock = 1;		/* Default to SD Clock turned ON */
+uint sd_pci_slot = 0xFFFFffff; /* Used to force selection of a particular PCI slot */
 
 uint sd_toctl = 7;
 
@@ -834,7 +834,7 @@ sdioh_request_buffer(sdioh_info_t *sd, uint pio_dma, uint fix_inc, uint rw, uint
 	/* Break buffer down into blocksize chunks:
 	 * Bytemode: 1 block at a time.
 	 * Blockmode: Multiples of blocksizes at a time w/ max of SD_PAGE.
-	 * Both: leftovers are handled last (will be sent via bytemode.
+	 * Both: leftovers are handled last (will be sent via bytemode.)
 	 */
 	while (buflen > 0) {
 		if (sd->sd_blockmode) {
@@ -1286,6 +1286,20 @@ sdstd_host_init(sdioh_info_t *sd)
 	num_slots = (OSL_PCI_READ_CONFIG(sd->osh, SD_SlotInfo, 4) & 0xff) >> 4;
 	num_slots &= 7;
 	num_slots++;   	/* map bits to num slots according to spec */
+
+	if (OSL_PCI_READ_CONFIG(sd->osh, PCI_CFG_VID, 4) ==
+	    ((SDIOH_FPGA_ID << 16) | VENDOR_BROADCOM)) {
+		sd_err(("%s: Found Broadcom Standard SDIO Host Controller FPGA\n", __FUNCTION__));
+		/* Set BAR0 Window to SDIOSTH core */
+		OSL_PCI_WRITE_CONFIG(sd->osh, PCI_BAR0_WIN, 4, 0x18001000);
+
+		/* Set defaults particular to this controller. */
+		detect_slots = TRUE;
+		num_slots = 1;
+		first_bar = 0;
+
+		sd->sd_blockmode = FALSE;
+	}
 
 	/* Map in each slot on the board and query it to see if a
 	 * card is inserted.  Use the first populated slot found.

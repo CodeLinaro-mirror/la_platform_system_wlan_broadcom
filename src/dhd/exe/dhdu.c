@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhdu.c,v 1.52.2.10.2.6.16.11 2009/05/20 19:45:07 Exp $
+ * $Id: dhdu.c,v 1.52.2.10.2.6.16.14 2009/09/28 23:29:58 Exp $
  */
 
 /* For backwards compatibility, the absense of the define 'BWL_NO_FILESYSTEM_SUPPORT'

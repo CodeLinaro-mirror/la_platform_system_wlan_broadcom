@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: linux_osl.c,v 1.125.12.3.22.2 2008/12/01 18:14:06 Exp $
+ * $Id: linux_osl.c,v 1.125.12.3.22.4 2009/10/09 01:44:27 Exp $
  */
 
 
