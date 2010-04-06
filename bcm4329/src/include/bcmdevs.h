@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmdevs.h,v 13.172.4.5.4.10.2.30 2010/03/19 17:26:22 Exp $
+ * $Id: bcmdevs.h,v 13.172.4.5.4.10.2.31 2010/03/20 00:16:30 Exp $
  */
 
 
@@ -58,6 +58,7 @@
 #define BCM4329_D11NDUAL_ID	0x432e		
 #define BCM4329_D11N2G_ID	0x432f		
 #define BCM4329_D11N5G_ID	0x4330		
+#define BCM4336_D11N_ID		0x4343		
 #define	BCM4315_D11DUAL_ID	0x4334		
 #define	BCM4315_D11G_ID		0x4335		
 #define	BCM4315_D11A_ID		0x4336		
@@ -90,6 +91,7 @@
 #define	BCM4325_CHIP_ID		0x4325		
 #define	BCM4328_CHIP_ID		0x4328		
 #define	BCM4329_CHIP_ID		0x4329		
+#define BCM4336_CHIP_ID		0x4336		
 #define	BCM4402_CHIP_ID		0x4402		
 #define	BCM4704_CHIP_ID		0x4704		
 #define	BCM4710_CHIP_ID		0x4710		
