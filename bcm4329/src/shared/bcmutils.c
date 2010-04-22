@@ -33,6 +33,11 @@
 #else
 #include <stdio.h>
 #include <string.h>
+/* This case for external supplicant use */
+#if defined(BCMEXTSUP)
+#include <bcm_osl.h>
+#endif
+
 #endif /* BCMDRIVER */
 #include <bcmendian.h>
 #include <bcmdevs.h>

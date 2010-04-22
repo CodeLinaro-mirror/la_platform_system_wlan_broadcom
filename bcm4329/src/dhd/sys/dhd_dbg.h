@@ -21,13 +21,13 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhd_dbg.h,v 1.5.6.2.4.2.14.6 2010/02/23 05:36:53 Exp $
+ * $Id: dhd_dbg.h,v 1.5.6.2.4.2.14.9 2010/04/20 05:27:52 Exp $
  */
 
 #ifndef _dhd_dbg_
 #define _dhd_dbg_
 
-#ifdef DHD_DEBUG
+#if 0 || (defined DHD_DEBUG)
 
 #define DHD_ERROR(args)	       do {if ((dhd_msg_level & DHD_ERROR_VAL) && (net_ratelimit())) \
 								printf args;} while (0)
@@ -56,7 +56,7 @@
 #define DHD_EVENT_ON()		(dhd_msg_level & DHD_EVENT_VAL)
 #define DHD_BTA_ON()		(dhd_msg_level & DHD_BTA_VAL)
 
-#else /* DHD_DEBUG */
+#else /* (defined BCMDBG) || (defined DHD_DEBUG) */
 
 #define DHD_ERROR(args)    	do {if (net_ratelimit()) printf args;} while (0)
 #define DHD_TRACE(args)
@@ -84,7 +84,7 @@
 #define DHD_EVENT_ON()		0
 #define DHD_BTA_ON()		0
 
-#endif /* DHD_DEBUG */
+#endif 
 
 #define DHD_LOG(args)
 
