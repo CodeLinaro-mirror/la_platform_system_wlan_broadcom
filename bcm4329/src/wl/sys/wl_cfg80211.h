@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: wl_cfg80211.h,v 1.1.2.17 2010/04/13 04:45:43 Exp $
+ * $Id: wl_cfg80211.h,v 1.1.2.19 2010/05/04 21:21:00 Exp $
  */
 
 #ifndef _wl_cfg80211_h_
@@ -96,11 +96,14 @@ struct wl_ibss;
 
 #define WL_SCAN_RETRY_MAX 		3	/* used for ibss scan */
 #define WL_NUM_SCAN_MAX 		1
-#define WL_NUM_PMKIDS_MAX 		4	/* will be used for 2.6.33 kernel or later */
+#define WL_NUM_PMKIDS_MAX 		MAXPMKID	/* will be used for 2.6.33 kernel
+							* or later 
+							*/
 #define WL_SCAN_BUF_MAX 		(1024 * 8)
 #define WL_TLV_INFO_MAX 		1024
 #define WL_BSS_INFO_MAX			2048
-#define WL_ASSOC_INFO_MAX 		512	/* needs to grab assoc info from dongle to 
+#define WL_ASSOC_INFO_MAX 		512	/* 
+						* needs to grab assoc info from dongle to 
 						* report it to cfg80211 through "connect"
 						* event 
 						*/
@@ -169,7 +172,7 @@ struct wl_conf {
 /* cfg80211 main event loop */
 struct wl_event_loop {
 	int32 (*handler[WLC_E_LAST])(struct wl_priv *wl, struct net_device *ndev,
-		wl_event_msg_t *e, void *data);
+		const wl_event_msg_t *e, void *data);
 };
 
 /* representing interface of cfg80211 plane */
@@ -282,6 +285,12 @@ struct wl_assoc_ielen {
 	uint32	resp_len;
 };
 
+/* wpa2 pmk list */
+struct wl_pmk_list {
+	pmkid_list_t pmkids;
+	pmkid_t foo[MAXPMKID-1];
+};
+
 
 /* dongle private data of cfg80211 interface */
 struct wl_priv {
@@ -300,12 +309,13 @@ struct wl_priv {
 	struct ether_addr bssid;	/* bssid of currently engaged network */
 	struct semaphore event_sync;	/* for synchronization of main event thread */
 	struct completion event_exit;
-	int32 event_pid;	/* pid of main event handler thread */
-	ulong status;	/* current dongle status */
 	struct wl_profile *profile;		/* holding dongle profile */
 	struct wl_iscan_ctrl *iscan;	/* iscan controller */
 	struct wl_connect_info conn_info;	/* association information container */
 	struct wl_fw_ctrl *fw;	/* control firwmare / nvram paramter downloading */
+	struct wl_pmk_list *pmk_list;	/* wpa2 pmk list */
+	int32 event_pid;	/* pid of main event handler thread */
+	ulong status;	/* current dongle status */
 	void * pub;
 	uint32 channel;	/* current channel */
 	bool iscan_on;	/* iscan on/off switch */
@@ -316,6 +326,7 @@ struct wl_priv {
 	bool pwr_save;	/* indicate whether dongle to support power save mode */
 	bool dongle_up;	/* indicate whether dongle up or not */
 	bool roam_on;	/* on/off switch for dongle self-roaming */
+	bool scan_tried;	/* indicates if first scan attempted */
 	uint8 *ioctl_buf;	/* ioctl buffer */
 	uint8 *extra_buf;	/* maily to grab assoc information */
 	uint8 ci[0] __attribute__((__aligned__(NETDEV_ALIGN)));
@@ -347,7 +358,7 @@ inline static struct wl_bss_info * next_bss(struct wl_scan_results *list,
 extern int32 wl_cfg80211_attach(struct net_device *ndev, void *data);
 extern void wl_cfg80211_detach(void);
 /* event handler from dongle */
-extern void wl_cfg80211_event(struct net_device *ndev, wl_event_msg_t *e, void* data);
+extern void wl_cfg80211_event(struct net_device *ndev, const wl_event_msg_t *e, void* data);
 extern void wl_cfg80211_sdio_func(void *func);	/* set sdio function info */
 extern int32 wl_cfg80211_up(void);	/* dongle up */
 extern int32 wl_cfg80211_down(void);	/* dongle down */

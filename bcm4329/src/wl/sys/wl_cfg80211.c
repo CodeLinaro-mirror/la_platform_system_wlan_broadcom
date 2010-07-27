@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: wl_cfg80211.c,v 1.1.2.23 2010/04/19 17:10:31 Exp $
+ * $Id: wl_cfg80211.c,v 1.1.2.28 2010/05/04 21:43:38 Exp $
  */
 
 #include <typedefs.h>
@@ -51,6 +51,7 @@
 #include <linux/wireless.h>
 #include <linux/ieee80211.h>
 #include <net/cfg80211.h>
+
 #include <net/rtnetlink.h>
 #include <linux/mmc/sdio_func.h>
 #include <linux/firmware.h>
@@ -65,8 +66,8 @@ uint32 wl_dbg_level = WL_DBG_ERR | WL_DBG_INFO | WL_DBG_DBG;
 uint32 wl_dbg_level = WL_DBG_ERR | WL_DBG_INFO;
 #endif
 
-#define WL_4329_FW_FILE "brcm/4329/fw_4329.bin"
-#define WL_4329_NVRAM_FILE "brcm/4329/nvram_4329.txt"
+#define WL_4329_FW_FILE "brcm/fw_4329.bin"
+#define WL_4329_NVRAM_FILE "brcm/nvram_4329.txt"
 
 /*
 ** cfg80211_ops api/callback list
@@ -107,8 +108,14 @@ static int32 wl_cfg80211_config_default_mgmt_key(struct wiphy *wiphy,
 	struct net_device *dev, uint8 key_idx);
 static int32 wl_cfg80211_resume(struct wiphy *wiphy);
 static int32 wl_cfg80211_suspend(struct wiphy *wiphy);
-
-
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) || \
+	defined(CHROMIUMOS_COMPAT_WIRELESS)
+static int32 wl_cfg80211_set_pmksa(struct wiphy *wiphy, struct net_device *dev,
+	struct cfg80211_pmksa *pmksa);
+static int32 wl_cfg80211_del_pmksa(struct wiphy *wiphy, struct net_device *dev,
+	struct cfg80211_pmksa *pmksa);
+static int32 wl_cfg80211_flush_pmksa(struct wiphy *wiphy, struct net_device *dev);
+#endif
 /*
 ** event & event Q handlers for cfg80211 interfaces
 */
@@ -122,19 +129,21 @@ static void wl_unlock_eq(struct wl_priv *wl);
 static void wl_init_eq_lock(struct wl_priv *wl);
 static void wl_init_eloop_handler(struct wl_event_loop *el);
 static struct wl_event_q *wl_deq_event(struct wl_priv *wl);
-static int32 wl_enq_event(struct wl_priv *wl, uint32 type, wl_event_msg_t *msg, void *data);
+static int32 wl_enq_event(struct wl_priv *wl, uint32 type, const wl_event_msg_t *msg, void *data);
 static void wl_put_event(struct wl_event_q *e);
 static void wl_wakeup_event(struct wl_priv *wl);
 static int32 wl_notify_connect_status(struct wl_priv *wl, struct net_device *ndev,
-	wl_event_msg_t *e, void* data);
+	const wl_event_msg_t *e, void* data);
 static int32 wl_notify_roaming_status(struct wl_priv *wl, struct net_device *ndev,
-	wl_event_msg_t *e, void* data);
+	const wl_event_msg_t *e, void* data);
 static int32 wl_notify_scan_status(struct wl_priv *wl, struct net_device *ndev,
-	wl_event_msg_t *e, void* data);
+	const wl_event_msg_t *e, void* data);
 static int32 wl_bss_connect_done(struct wl_priv *wl, struct net_device *ndev,
-	wl_event_msg_t *e, void* data);
+	const wl_event_msg_t *e, void* data);
 static int32 wl_bss_roaming_done(struct wl_priv *wl, struct net_device *ndev,
-	wl_event_msg_t *e, void* data);
+	const wl_event_msg_t *e, void* data);
+static int32 wl_notify_mic_status(struct wl_priv *wl, struct net_device *ndev,
+	const wl_event_msg_t *e, void* data);
 
 /*
 ** register/deregister sdio function 
@@ -146,6 +155,7 @@ static void wl_clear_sdio_func(void);
 ** ioctl utilites 
 */
 static int32 wl_dev_bufvar_get(struct net_device *dev, int8 *name, int8 *buf, int32 buf_len);
+static __used int32 wl_dev_bufvar_set(struct net_device *dev, int8 *name, int8 *buf, int32 len);
 static int32 wl_dev_intvar_set(struct net_device *dev, int8 *name, int32 val);
 static int32 wl_dev_intvar_get(struct net_device *dev, int8 *name, int32 *retval);
 static int32 wl_dev_ioctl(struct net_device *dev, uint32 cmd, void *arg, uint32 len);
@@ -161,7 +171,7 @@ static int32 wl_set_retry(struct net_device *dev, uint32 retry, bool l);
 /*
 ** wl profile utilities
 */
-static int32 wl_update_prof(struct wl_priv *wl, wl_event_msg_t *e, void *data, int32 item);
+static int32 wl_update_prof(struct wl_priv *wl, const wl_event_msg_t *e, void *data, int32 item);
 static void * wl_read_prof(struct wl_priv *wl, int32 item);
 static void wl_init_prof(struct wl_profile *prof);
 
@@ -230,8 +240,8 @@ static bool wl_is_ibssstarter(struct wl_priv *wl);
 /* 
 ** dongle up/down , default configuration utilities 
 */
-static bool wl_is_linkdown(struct wl_priv *wl, wl_event_msg_t *e);
-static bool wl_is_linkup(struct wl_priv *wl, wl_event_msg_t *e);
+static bool wl_is_linkdown(struct wl_priv *wl, const wl_event_msg_t *e);
+static bool wl_is_linkup(struct wl_priv *wl, const wl_event_msg_t *e);
 static void wl_link_up(struct wl_priv *wl);
 static void wl_link_down(struct wl_priv *wl);
 static int32 wl_dongle_mode(struct net_device *ndev, int32 iftype);
@@ -288,6 +298,18 @@ static int32 wl_iscan_aborted(struct wl_priv *wl);
 ** fw/nvram downloading handler
 */
 static void wl_init_fw(struct wl_fw_ctrl *fw);
+
+/*
+* find most significant bit set 
+*/
+static __used uint32 wl_find_msb(uint16 bit16);
+
+/*
+* update pmklist to dongle
+*/
+static __used int32 wl_update_pmklist(struct net_device *dev, struct wl_pmk_list *pmk_list,
+	int32 err);
+
 
 #define WL_PRIV_GET() 										\
 	({											\
@@ -634,7 +656,7 @@ wl_dev_iovar_setbuf(struct net_device *dev, int8 *iovar, void *param,
 	int32 iolen;
 
 	iolen = bcm_mkiovar(iovar, param, paramlen, bufptr, buflen);
-	ASSERT(iolen);
+	BUG_ON(unlikely(!iolen));
 
 	return wl_dev_ioctl(dev, WLC_SET_VAR, bufptr, iolen);
 }
@@ -646,7 +668,7 @@ wl_dev_iovar_getbuf(struct net_device *dev, int8 *iovar, void *param,
 	int32 iolen;
 
 	iolen = bcm_mkiovar(iovar, param, paramlen, bufptr, buflen);
-	ASSERT(iolen);
+	BUG_ON(unlikely(!iolen));
 
 	return wl_dev_ioctl(dev, WLC_GET_VAR, bufptr, buflen);
 }
@@ -667,7 +689,7 @@ wl_run_iscan(struct wl_iscan_ctrl *iscan, struct wlc_ssid *ssid, uint16 action)
 	if (unlikely(!params))
 		return -ENOMEM;
 	memset(params, 0, params_size);
-	ASSERT(params_size < WLC_IOCTL_SMLEN);
+	BUG_ON(unlikely(params_size >= WLC_IOCTL_SMLEN));
 
 	wl_iscan_prep(&params->params, ssid);
 
@@ -861,7 +883,7 @@ wl_dev_intvar_set(struct net_device *dev, int8 *name, int32 val)
 
 	val = htod32(val);
 	len = bcm_mkiovar(name, (char *)(&val), sizeof(val), buf, sizeof(buf));
-	ASSERT(len);
+	BUG_ON(unlikely(!len));
 
 	if (unlikely((err = wl_dev_ioctl(dev, WLC_SET_VAR, buf, len)))) {
 		WL_ERR(("error (%d)\n", err));
@@ -882,7 +904,7 @@ wl_dev_intvar_get(struct net_device *dev, int8 *name, int32 *retval)
 	int32 err = 0;
 
 	len = bcm_mkiovar(name, (char *)(&data_null), 0, (char *)(&var), sizeof(var.buf));
-	ASSERT(len);
+	BUG_ON(unlikely(!len));
 	if (unlikely((err = wl_dev_ioctl(dev, WLC_GET_VAR, &var, len)))) {
 		WL_ERR(("error (%d)\n", err));
 	}
@@ -1090,10 +1112,8 @@ wl_set_wpa_version(struct net_device *dev, struct cfg80211_connect_params *sme)
 #endif
 	if (sme->crypto.wpa_versions & NL80211_WPA_VERSION_1)
 		val = WPA_AUTH_PSK | WPA_AUTH_UNSPECIFIED;
-#ifdef BCMWPA2
 	else if (sme->crypto.wpa_versions & NL80211_WPA_VERSION_2)
 		val = WPA2_AUTH_PSK | WPA2_AUTH_UNSPECIFIED;
-#endif
 	else
 		val = WPA_AUTH_DISABLED;
 	WL_DBG(("setting wpa_auth to 0x%0x\n", val));
@@ -1254,9 +1274,7 @@ wl_set_key_mgmt(struct net_device *dev, struct cfg80211_connect_params *sme)
 				sme->crypto.cipher_group));
 				return -EINVAL;
 			}
-		}
-#ifdef BCMWPA2
-		else if (val & (WPA2_AUTH_PSK | WPA2_AUTH_UNSPECIFIED)) {
+		} else if (val & (WPA2_AUTH_PSK | WPA2_AUTH_UNSPECIFIED)) {
 			switch (sme->crypto.akm_suites[0]) {
 			case WLAN_AKM_SUITE_8021X:
 				val = WPA2_AUTH_UNSPECIFIED;
@@ -1270,7 +1288,7 @@ wl_set_key_mgmt(struct net_device *dev, struct cfg80211_connect_params *sme)
 				return -EINVAL;
 			}
 		}
-#endif
+
 		WL_DBG(("setting wpa_auth to %d\n", val));
 		if (unlikely((err = wl_dev_intvar_set(dev, "wpa_auth", val)))) {
 			WL_ERR(("could not set wpa_auth (%d)\n", err));
@@ -1530,6 +1548,7 @@ static int32
 wl_cfg80211_config_default_key(struct wiphy *wiphy, struct net_device *dev, uint8 key_idx)
 {
 	uint32 index;
+	int32 wsec;
 	int32 err = 0;
 
 #ifdef WL_CFG80211_BACKTRACE
@@ -1538,11 +1557,19 @@ wl_cfg80211_config_default_key(struct wiphy *wiphy, struct net_device *dev, uint
 	WL_DBG(("key index (%d)\n", key_idx));
 	CHECK_SYS_UP();
 
-	/* Just select a new current key */
-	index = (uint32)key_idx;
-	index = htod32(index);
-	if (unlikely((err = wl_dev_ioctl(dev, WLC_SET_KEY_PRIMARY, &index, sizeof(index))))) {
-		WL_ERR(("error (%d)\n", err));
+	if (unlikely(err = wl_dev_ioctl(dev, WLC_GET_WSEC, &wsec, sizeof(wsec)))) {
+		WL_ERR(("WLC_GET_WSEC error (%d)\n", err));
+		return err;
+	}
+	wsec = dtoh32(wsec);
+	if (wsec & WEP_ENABLED) {
+		/* Just select a new current key */
+		index = (uint32)key_idx;
+		index = htod32(index);
+		if (unlikely((err = wl_dev_ioctl(dev, WLC_SET_KEY_PRIMARY,
+			&index, sizeof(index))))) {
+			WL_ERR(("error (%d)\n", err));
+		}
 	}
 #ifdef WL_CFG80211_BACKTRACE
 	WL_DBG(("Out\n"));
@@ -1791,6 +1818,9 @@ wl_cfg80211_get_key(struct wiphy *wiphy, struct net_device *dev,
 {
 	struct key_params params;
 	struct wl_wsec_key key;
+	struct wl_priv *wl = wiphy_to_wl(wiphy);
+	struct wl_security *sec;
+	int32 wsec;
 	int32 err = 0;
 
 #ifdef WL_CFG80211_BACKTRACE
@@ -1801,34 +1831,37 @@ wl_cfg80211_get_key(struct wiphy *wiphy, struct net_device *dev,
 
 	memset(&key, 0, sizeof(key));
 	key.index = key_idx;
-	if (unlikely((err = wl_dev_ioctl(dev, WLC_GET_KEY, &key, sizeof(key))))) {
-		WL_ERR(("WLC_GET_KEY error (%d)\n", err));
-		return err;
-	}
 	swap_key_to_BE(&key);
 	memset(&params, 0, sizeof(params));
 	params.key_len = (uint8)MIN(DOT11_MAX_KEY_SIZE, key.len);
 	memcpy(params.key, key.data, params.key_len);
 
-	switch (key.algo) {
-	case CRYPTO_ALGO_WEP1:
-		params.cipher = WLAN_CIPHER_SUITE_WEP40;
-		WL_DBG(("WLAN_CIPHER_SUITE_WEP40\n"));
+	if (unlikely(err = wl_dev_ioctl(dev, WLC_GET_WSEC, &wsec, sizeof(wsec)))) {
+		WL_ERR(("WLC_GET_WSEC error (%d)\n", err));
+		return err;
+	}
+	wsec = dtoh32(wsec);
+	switch (wsec) {
+	case WEP_ENABLED:
+		sec = wl_read_prof(wl, WL_PROF_SEC);
+		if (sec->cipher_pairwise & WLAN_CIPHER_SUITE_WEP40) {
+			params.cipher = WLAN_CIPHER_SUITE_WEP40;
+			WL_DBG(("WLAN_CIPHER_SUITE_WEP40\n"));
+		} else if (sec->cipher_pairwise & WLAN_CIPHER_SUITE_WEP104) {
+			params.cipher = WLAN_CIPHER_SUITE_WEP104;
+			WL_DBG(("WLAN_CIPHER_SUITE_WEP104\n"));
+		}
 		break;
-	case CRYPTO_ALGO_WEP128:
-		params.cipher = WLAN_CIPHER_SUITE_WEP104;
-		WL_DBG(("WLAN_CIPHER_SUITE_WEP104\n"));
-		break;
-	case CRYPTO_ALGO_TKIP:
+	case TKIP_ENABLED:
 		params.cipher = WLAN_CIPHER_SUITE_TKIP;
 		WL_DBG(("WLAN_CIPHER_SUITE_TKIP\n"));
 		break;
-	case CRYPTO_ALGO_AES_CCM:
+	case AES_ENABLED:
 		params.cipher = WLAN_CIPHER_SUITE_AES_CMAC;
 		WL_DBG(("WLAN_CIPHER_SUITE_AES_CMAC\n"));
 		break;
 	default:
-		WL_ERR(("Invalid algo (0x%x)\n", key.algo));
+		WL_ERR(("Invalid algo (0x%x)\n", wsec));
 		return -EINVAL;
 	}
 
@@ -1924,7 +1957,96 @@ wl_cfg80211_set_power_mgmt(struct wiphy *wiphy, struct net_device *dev,
 	return err;
 }
 
+static __used uint32
+wl_find_msb(uint16 bit16)
+{
+	uint32 ret = 0;
 
+	if (bit16 & 0xff00) {
+		ret += 8;
+		bit16 >>= 8;
+	}
+
+	if (bit16 & 0xf0) {
+		ret += 4;
+		bit16 >>= 4;
+	}
+
+	if (bit16 & 0xc) {
+		ret += 2;
+		bit16 >>= 2;
+	}
+
+	if (bit16 & 2)
+		ret += bit16 & 2;
+	else if (bit16)
+		ret += bit16;
+
+	return ret;
+}
+
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) || \
+	defined(CHROMIUMOS_COMPAT_WIRELESS)
+static int32
+wl_cfg80211_set_bitrate_mask(struct wiphy *wiphy, struct net_device *dev,
+	const uint8 *addr, const struct cfg80211_bitrate_mask *mask)
+{
+	struct wl_rateset rateset;
+	int32 rate;
+	int32 val;
+	int32 err_bg;
+	int32 err_a;
+	uint32 legacy;
+	int32 err = 0;
+
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("In\n"));
+#endif
+	CHECK_SYS_UP();
+	/* addr param is always NULL. ignore it */
+	/* Get current rateset */
+	if (unlikely((err = wl_dev_ioctl(dev, WLC_GET_CURR_RATESET, &rateset,
+		sizeof(rateset))))) {
+		WL_ERR(("could not get current rateset (%d)\n", err));
+		return err;
+	}
+
+	rateset.count = dtoh32(rateset.count);
+
+	if (!(legacy = wl_find_msb(mask->control[IEEE80211_BAND_2GHZ].legacy)))
+		legacy = wl_find_msb(mask->control[IEEE80211_BAND_5GHZ].legacy);
+
+	val = wl_g_rates[legacy-1].bitrate * 100000;
+
+	if (val < rateset.count) {
+		/* Select rate by rateset index */
+		rate = rateset.rates[val] & 0x7f;
+	} else {
+		/* Specified rate in bps */
+		rate = val / 500000;
+	}
+
+	WL_DBG(("rate %d mbps\n", (rate/2)));
+
+	/*
+	*
+	*	Set rate override,
+	*	Since the is a/b/g-blind, both a/bg_rate are enforced.
+	*/
+	err_bg = wl_dev_intvar_set(dev, "bg_rate", rate);
+	err_a = wl_dev_intvar_set(dev, "a_rate", rate);
+	if (unlikely(err_bg && err_a)) {
+		WL_ERR(("could not set fixed rate (%d) (%d)\n", err_bg, err_a));
+		return (err_bg | err_a);
+	}
+
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("Out\n"));
+#endif
+
+	return err;
+}
+#else
 static int32
 wl_cfg80211_set_bitrate_mask(struct wiphy *wiphy, struct net_device *dev,
 	const uint8 *addr, const struct cfg80211_bitrate_mask *mask)
@@ -1935,7 +2057,7 @@ wl_cfg80211_set_bitrate_mask(struct wiphy *wiphy, struct net_device *dev,
 	int32 err_bg;
 	int32 err_a;
 	int32 err = 0;
-	int32 i;
+	int i;
 
 #ifdef WL_CFG80211_BACKTRACE
 	WL_DBG(("In\n"));
@@ -2010,6 +2132,7 @@ wl_cfg80211_set_bitrate_mask(struct wiphy *wiphy, struct net_device *dev,
 
 	return err;
 }
+#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) */
 
 static int32
 wl_cfg80211_resume(struct wiphy *wiphy)
@@ -2055,6 +2178,148 @@ wl_cfg80211_suspend(struct wiphy *wiphy)
 	return err;
 }
 
+static __used int32
+wl_update_pmklist(struct net_device *dev, struct wl_pmk_list *pmk_list, int32 err)
+{
+	int8 eabuf[ETHER_ADDR_STR_LEN];
+	int i, j;
+
+	memset(eabuf, 0, ETHER_ADDR_STR_LEN);
+
+	WL_DBG(("No of elements %d\n", pmk_list->pmkids.npmkid));
+	for (i = 0; i < pmk_list->pmkids.npmkid; i++) {
+		WL_DBG(("PMKID[%d]: %s =\n", i,
+			bcm_ether_ntoa(&pmk_list->pmkids.pmkid[i].BSSID,
+			eabuf)));
+		for (j = 0; j < WPA2_PMKID_LEN; j++) {
+			WL_DBG(("%02x\n", pmk_list->pmkids.pmkid[i].PMKID[j]));
+		}
+	}
+	if (likely(!err)) {
+		err = wl_dev_bufvar_set(dev, "pmkid_info", (char *)pmk_list,
+			sizeof(*pmk_list));
+	}
+
+	return err;
+}
+
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) || \
+	defined(CHROMIUMOS_COMPAT_WIRELESS)
+static int32
+wl_cfg80211_set_pmksa(struct wiphy *wiphy, struct net_device *dev,
+	struct cfg80211_pmksa *pmksa)
+{
+	struct wl_priv *wl = wiphy_to_wl(wiphy);
+	int8 eabuf[ETHER_ADDR_STR_LEN];
+	int32 err = 0;
+	int i;
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("In\n"));
+#endif
+
+	CHECK_SYS_UP();
+	memset(eabuf, 0, ETHER_ADDR_STR_LEN);
+	for (i = 0; i < wl->pmk_list->pmkids.npmkid; i++)
+		if (!memcmp(pmksa->bssid, &wl->pmk_list->pmkids.pmkid[i].BSSID,
+			ETHER_ADDR_LEN))
+				break;
+	if (i < WL_NUM_PMKIDS_MAX) {
+		memcpy(&wl->pmk_list->pmkids.pmkid[i].BSSID, pmksa->bssid, ETHER_ADDR_LEN);
+		memcpy(&wl->pmk_list->pmkids.pmkid[i].PMKID, pmksa->pmkid, WPA2_PMKID_LEN);
+		if (i == wl->pmk_list->pmkids.npmkid)
+			wl->pmk_list->pmkids.npmkid++;
+	} else {
+		err = -EINVAL;
+	}
+	WL_DBG(("set_pmksa,IW_PMKSA_ADD - PMKID: %s =\n",
+		bcm_ether_ntoa(&wl->pmk_list->pmkids.pmkid[wl->pmk_list->pmkids.npmkid].BSSID,
+		eabuf)));
+	for (i = 0; i < WPA2_PMKID_LEN; i++) {
+		WL_DBG(("%02x\n",
+		wl->pmk_list->pmkids.pmkid[wl->pmk_list->pmkids.npmkid].PMKID[i]));
+	}
+
+	err = wl_update_pmklist(dev, wl->pmk_list, err);
+
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("Out\n"));
+#endif
+
+	return err;
+}
+
+static int32
+wl_cfg80211_del_pmksa(struct wiphy *wiphy, struct net_device *dev,
+	struct cfg80211_pmksa *pmksa)
+{
+	struct wl_priv *wl = wiphy_to_wl(wiphy);
+	int8 eabuf[ETHER_ADDR_STR_LEN];
+	struct _pmkid_list pmkid;
+	int32 err = 0;
+	int i;
+
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("In\n"));
+#endif
+
+	CHECK_SYS_UP();
+	memset(eabuf, 0, ETHER_ADDR_STR_LEN);
+	memcpy(&pmkid.pmkid[0].BSSID, pmksa->bssid, ETHER_ADDR_LEN);
+	memcpy(&pmkid.pmkid[0].PMKID, pmksa->pmkid, WPA2_PMKID_LEN);
+
+	WL_DBG(("del_pmksa,IW_PMKSA_REMOVE - PMKID: %s =\n",
+		bcm_ether_ntoa(&pmkid.pmkid[0].BSSID, eabuf)));
+	for (i = 0; i < WPA2_PMKID_LEN; i++) {
+		WL_DBG(("%02x\n", pmkid.pmkid[0].PMKID[i]));
+	}
+
+	for (i = 0; i < wl->pmk_list->pmkids.npmkid; i++)
+		if (!memcmp(pmksa->bssid, &wl->pmk_list->pmkids.pmkid[i].BSSID, ETHER_ADDR_LEN))
+			break;
+
+	if ((wl->pmk_list->pmkids.npmkid > 0) && (i < wl->pmk_list->pmkids.npmkid)) {
+		memset(&wl->pmk_list->pmkids.pmkid[i], 0, sizeof(pmkid_t));
+		for (; i < (wl->pmk_list->pmkids.npmkid - 1); i++) {
+			memcpy(&wl->pmk_list->pmkids.pmkid[i].BSSID,
+				&wl->pmk_list->pmkids.pmkid[i+1].BSSID, ETHER_ADDR_LEN);
+			memcpy(&wl->pmk_list->pmkids.pmkid[i].PMKID,
+				&wl->pmk_list->pmkids.pmkid[i+1].PMKID, WPA2_PMKID_LEN);
+		}
+		wl->pmk_list->pmkids.npmkid--;
+	}
+	else {
+		err = -EINVAL;
+	}
+
+	err = wl_update_pmklist(dev, wl->pmk_list, err);
+
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("Out\n"));
+#endif
+	return err;
+
+}
+
+static int32
+wl_cfg80211_flush_pmksa(struct wiphy *wiphy, struct net_device *dev)
+{
+	struct wl_priv *wl = wiphy_to_wl(wiphy);
+	int32 err = 0;
+
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("In\n"));
+#endif
+	CHECK_SYS_UP();
+	memset(wl->pmk_list, 0, sizeof(*wl->pmk_list));
+	err = wl_update_pmklist(dev, wl->pmk_list, err);
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("Out\n"));
+#endif
+	return err;
+
+}
+#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) */
+
 static struct cfg80211_ops wl_cfg80211_ops = {
 	.change_virtual_intf = wl_cfg80211_change_iface,
 	.scan = wl_cfg80211_scan,
@@ -2075,6 +2340,12 @@ static struct cfg80211_ops wl_cfg80211_ops = {
 	.disconnect = wl_cfg80211_disconnect,
 	.suspend = wl_cfg80211_suspend,
 	.resume = wl_cfg80211_resume,
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) || \
+	defined(CHROMIUMOS_COMPAT_WIRELESS)
+	.set_pmksa = wl_cfg80211_set_pmksa,
+	.del_pmksa = wl_cfg80211_del_pmksa,
+	.flush_pmksa = wl_cfg80211_flush_pmksa
+#endif
 };
 
 static int32
@@ -2122,7 +2393,8 @@ wl_alloc_wdev(int32 sizeof_iface, struct device *dev)
 	}
 	set_wiphy_dev(wdev->wiphy, dev);
 	wdev->wiphy->max_scan_ssids = WL_NUM_SCAN_MAX;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33))
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) || \
+	defined(CHROMIUMOS_COMPAT_WIRELESS)
 	wdev->wiphy->max_num_pmkids = WL_NUM_PMKIDS_MAX;
 #endif
 	wdev->wiphy->interface_modes = BIT(NL80211_IFTYPE_STATION)| BIT(NL80211_IFTYPE_ADHOC);
@@ -2136,10 +2408,22 @@ wl_alloc_wdev(int32 sizeof_iface, struct device *dev)
 	wdev->wiphy->cipher_suites = __wl_cipher_suites;
 	wdev->wiphy->n_cipher_suites = ARRAY_SIZE(__wl_cipher_suites);
 #ifndef WL_POWERSAVE_DISABLED
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) || \
+	defined(CHROMIUMOS_COMPAT_WIRELESS)
+	wdev->wiphy->flags |= WIPHY_FLAG_PS_ON_BY_DEFAULT; /* enable power 
+							* save mode by default 
+							*/
+#else
 	wdev->wiphy->ps_default = TRUE;	/* enable power save mode by default */
+#endif
+#else
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) || \
+	defined(CHROMIUMOS_COMPAT_WIRELESS)
+	wdev->wiphy->flags &= ~WIPHY_FLAG_PS_ON_BY_DEFAULT;
 #else
 	wdev->wiphy->ps_default = FALSE;
 #endif
+#endif /* !WL_POWERSAVE_DISABLED */
 	if (unlikely(((err = wiphy_register(wdev->wiphy)) < 0))) {
 		WL_ERR(("Couldn not register wiphy device (%d)\n", err));
 		goto wiphy_register_out;
@@ -2185,8 +2469,8 @@ wl_inform_bss(struct wl_priv *wl)
 {
 	struct wl_scan_results *bss_list;
 	struct wl_bss_info *bi = NULL;	/* must be initialized */
-	int32 i;
 	int32 err = 0;
+	int i;
 
 
 	bss_list = wl->bss_list;
@@ -2268,7 +2552,7 @@ wl_inform_single_bss(struct wl_priv *wl, struct wl_bss_info *bi)
 }
 
 static bool
-wl_is_linkup(struct wl_priv *wl, wl_event_msg_t *e)
+wl_is_linkup(struct wl_priv *wl, const wl_event_msg_t *e)
 {
 	uint32 event = ntoh32(e->event_type);
 	uint16 flags =	ntoh16(e->flags);
@@ -2290,7 +2574,7 @@ wl_is_linkup(struct wl_priv *wl, wl_event_msg_t *e)
 }
 
 static bool
-wl_is_linkdown(struct wl_priv *wl, wl_event_msg_t *e)
+wl_is_linkdown(struct wl_priv *wl, const wl_event_msg_t *e)
 {
 	uint32 event = ntoh32(e->event_type);
 	uint16 flags =	ntoh16(e->flags);
@@ -2307,7 +2591,8 @@ wl_is_linkdown(struct wl_priv *wl, wl_event_msg_t *e)
 }
 
 static int32
-wl_notify_connect_status(struct wl_priv *wl, struct net_device *ndev, wl_event_msg_t *e, void* data)
+wl_notify_connect_status(struct wl_priv *wl, struct net_device *ndev,
+	const wl_event_msg_t *e, void* data)
 {
 	bool act;
 	int32 err = 0;
@@ -2341,7 +2626,8 @@ wl_notify_connect_status(struct wl_priv *wl, struct net_device *ndev, wl_event_m
 }
 
 static int32
-wl_notify_roaming_status(struct wl_priv *wl, struct net_device *ndev, wl_event_msg_t *e, void* data)
+wl_notify_roaming_status(struct wl_priv *wl, struct net_device *ndev,
+	const wl_event_msg_t *e, void* data)
 {
 	bool act;
 	int32 err = 0;
@@ -2359,18 +2645,27 @@ wl_notify_roaming_status(struct wl_priv *wl, struct net_device *ndev, wl_event_m
 	return err;
 }
 
+static __used int32
+wl_dev_bufvar_set(struct net_device *dev, int8 *name, int8 *buf, int32 len)
+{
+	struct wl_priv *wl = ndev_to_wl(dev);
+	uint32 buflen;
+
+	buflen = bcm_mkiovar(name, buf, len, wl->ioctl_buf, WL_IOCTL_LEN_MAX);
+	BUG_ON(unlikely(!buflen));
+
+	return (wl_dev_ioctl(dev, WLC_SET_VAR, wl->ioctl_buf, buflen));
+}
+
 static int32
-wl_dev_bufvar_get(
-	struct net_device *dev,
-	int8 *name,
-	int8 *buf, int32 buf_len)
+wl_dev_bufvar_get(struct net_device *dev, int8 *name, int8 *buf, int32 buf_len)
 {
 	struct wl_priv *wl = ndev_to_wl(dev);
 	uint32 len;
 	int32 err = 0;
 
 	len = bcm_mkiovar(name, NULL, 0, wl->ioctl_buf, WL_IOCTL_LEN_MAX);
-	ASSERT(len);
+	BUG_ON(unlikely(!len));
 	if (unlikely((err = wl_dev_ioctl(dev, WLC_GET_VAR, (void *)wl->ioctl_buf,
 		WL_IOCTL_LEN_MAX)))) {
 		WL_ERR(("error (%d)\n", err));
@@ -2479,7 +2774,8 @@ update_bss_info_out:
 }
 
 static int32
-wl_bss_roaming_done(struct wl_priv *wl, struct net_device *ndev, wl_event_msg_t *e, void* data)
+wl_bss_roaming_done(struct wl_priv *wl, struct net_device *ndev,
+	const wl_event_msg_t *e, void* data)
 {
 	struct wl_connect_info *conn_info = wl_to_conn(wl);
 	int32 err = 0;
@@ -2506,7 +2802,8 @@ wl_bss_roaming_done(struct wl_priv *wl, struct net_device *ndev, wl_event_msg_t 
 }
 
 static int32
-wl_bss_connect_done(struct wl_priv *wl, struct net_device *ndev, wl_event_msg_t *e, void* data)
+wl_bss_connect_done(struct wl_priv *wl, struct net_device *ndev,
+	const wl_event_msg_t *e, void* data)
 {
 	struct wl_connect_info *conn_info = wl_to_conn(wl);
 	int32 err = 0;
@@ -2542,7 +2839,34 @@ wl_bss_connect_done(struct wl_priv *wl, struct net_device *ndev, wl_event_msg_t 
 }
 
 static int32
-wl_notify_scan_status(struct wl_priv *wl, struct net_device *ndev, wl_event_msg_t *e, void* data)
+wl_notify_mic_status(struct wl_priv *wl, struct net_device *ndev,
+	const wl_event_msg_t *e, void* data)
+{
+	uint16 flags =	ntoh16(e->flags);
+	enum nl80211_key_type key_type;
+
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("In\n"));
+#endif
+
+	rtnl_lock();
+	if (flags & WLC_EVENT_MSG_GROUP)
+		key_type = NL80211_KEYTYPE_GROUP;
+	else
+		key_type = NL80211_KEYTYPE_PAIRWISE;
+
+	cfg80211_michael_mic_failure(ndev, (uint8 *)&e->addr, key_type, -1, NULL, GFP_KERNEL);
+	rtnl_unlock();
+
+#ifdef WL_CFG80211_BACKTRACE
+	WL_DBG(("Out\n"));
+#endif
+	return 0;
+}
+
+static int32
+wl_notify_scan_status(struct wl_priv *wl, struct net_device *ndev,
+	const wl_event_msg_t *e, void* data)
 {
 	struct channel_info channel_inform;
 	struct wl_scan_results *bss_list;
@@ -2631,6 +2955,7 @@ wl_init_eloop_handler(struct wl_event_loop *el)
 	el->handler[WLC_E_ASSOC_IND] = wl_notify_connect_status;
 	el->handler[WLC_E_REASSOC_IND] = wl_notify_connect_status;
 	el->handler[WLC_E_ROAM] = wl_notify_roaming_status;
+	el->handler[WLC_E_MIC_ERROR] = wl_notify_mic_status;
 }
 
 static int32
@@ -2681,6 +3006,11 @@ wl_init_priv_mem(struct wl_priv *wl)
 		WL_ERR(("fw object alloc failed\n"));
 		goto init_priv_mem_out;
 	}
+	wl->pmk_list = (void *)kzalloc(sizeof(*wl->pmk_list), GFP_KERNEL);
+	if (unlikely(!wl->pmk_list)) {
+		WL_ERR(("pmk list alloc failed\n"));
+		goto init_priv_mem_out;
+	}
 
 	return 0;
 
@@ -2728,6 +3058,10 @@ wl_deinit_priv_mem(struct wl_priv *wl)
 	if (wl->fw) {
 		kfree(wl->fw);
 		wl->fw = NULL;
+	}
+	if (wl->pmk_list) {
+		kfree(wl->pmk_list);
+		wl->pmk_list = NULL;
 	}
 }
 
@@ -3048,7 +3382,12 @@ wl_init_priv(struct wl_priv *wl)
 	WL_DBG(("In\n"));
 #endif
 	wl->scan_request = NULL;
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 33)) || \
+	defined(CHROMIUMOS_COMPAT_WIRELESS)
+	wl->pwr_save = !!(wiphy->flags & WIPHY_FLAG_PS_ON_BY_DEFAULT);
+#else
 	wl->pwr_save = wiphy->ps_default;
+#endif
 #ifndef WL_ISCAN_DISABLED
 	wl->iscan_on = TRUE;	/* iscan on & off switch. we enable iscan per default */
 #else
@@ -3213,7 +3552,7 @@ wl_event_handler(void *data)
 }
 
 void
-wl_cfg80211_event(struct net_device *ndev, wl_event_msg_t *e, void* data)
+wl_cfg80211_event(struct net_device *ndev, const wl_event_msg_t *e, void* data)
 {
 	uint32 event_type = ntoh32(e->event_type);
 	struct wl_priv *wl = ndev_to_wl(ndev);
@@ -3271,7 +3610,7 @@ wl_deq_event(struct wl_priv *wl)
 */
 
 static int32
-wl_enq_event(struct wl_priv *wl, uint32 event, wl_event_msg_t *msg, void *data)
+wl_enq_event(struct wl_priv *wl, uint32 event, const wl_event_msg_t *msg, void *data)
 {
 	struct wl_event_q *e;
 	int32 err = 0;
@@ -3544,7 +3883,7 @@ static int32
 wl_pattern_atoh(int8 *src, int8 *dst)
 {
 #define strtoul(nptr, endptr, base) bcm_strtoul((nptr), (endptr), (base))
-	int32 i;
+	int i;
 	if (strncmp(src, "0x", 2) != 0 &&
 	    strncmp(src, "0X", 2) != 0) {
 		WL_ERR(("Mask invalid format. Needs to start with 0x\n"));
@@ -3847,7 +4186,7 @@ wl_read_prof(struct wl_priv *wl, int32 item)
 }
 
 static int32
-wl_update_prof(struct wl_priv *wl, wl_event_msg_t *e, void *data, int32 item)
+wl_update_prof(struct wl_priv *wl, const wl_event_msg_t *e, void *data, int32 item)
 {
 	int32 err = 0;
 	struct wlc_ssid *ssid;

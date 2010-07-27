@@ -21,7 +21,7 @@
 # software in any way with any other Broadcom software provided under a license
 # other than the GPL, without Broadcom's express prior written consent.
 #
-# $Id: Makefile,v 1.55.2.6.2.10.6.39 2010/04/20 02:30:25 Exp $
+# $Id: Makefile,v 1.55.2.6.2.10.6.40 2010/04/29 23:29:33 Exp $
 #
 
 # Try a couple of places for LINUXDIR if not specified
@@ -228,8 +228,7 @@ DFLAGS += -DSOFTAP
 CFILES += sha1.c md5.c
 endif
 ifneq ($(findstring -nexus-,-$(TARGET)-),)
-DFLAGS += -DEMBEDDED_PLATFORM
-DFLAGS += -DOEM_ANDROID
+DFLAGS += -DOEM_ANDROID -DEMBEDDED_PLATFORM -DARP_OFFLOAD_SUPPORT -DPKT_FILTER_SUPPORT
 DFLAGS += -DBCMDBG
 DFLAGS += -DDHD_USE_STATIC_BUF
 DFLAGS += -DCUSTOMER_HW2
