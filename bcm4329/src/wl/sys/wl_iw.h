@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: wl_iw.h,v 1.5.34.1.6.21 2010/07/08 00:50:58 Exp $
+ * $Id: wl_iw.h,v 1.5.34.1.6.24 2010/07/27 20:46:02 Exp $
  */
 
 
@@ -41,6 +41,10 @@
 #define GET_ACTIVE_ASSOC_DWELL  	"ACTIVE="
 #define GET_PASSIVE_ASSOC_DWELL  	"PASSIVE="
 #define GET_HOME_DWELL  		"HOME="
+#define GET_SCAN_TYPE			"TYPE="
+
+#define BAND_GET_CMD				"BANDGET"
+#define BAND_SET_CMD				"BANDSET"
 
 #define SOFTAP 1
 
@@ -199,13 +203,13 @@ typedef struct cscan_tlv {
 #define CSCAN_TLV_PREFIX 			'S'
 #define CSCAN_TLV_VERSION			1
 #define CSCAN_TLV_SUBVERSION			0
-#define CSCAN_TLV_TYPE_SSID_IE			1
-#define CSCAN_TLV_TYPE_CHANNEL_IE		2
-#define CSCAN_TLV_TYPE_NPROBE_IE		3
-#define CSCAN_TLV_TYPE_ACTIVE_IE		4
-#define CSCAN_TLV_TYPE_PASSIVE_IE		5
-#define CSCAN_TLV_TYPE_HOME_IE			6
-#define CSCAN_TLV_TYPE_STYPE_IE			7
+#define CSCAN_TLV_TYPE_SSID_IE          'S'
+#define CSCAN_TLV_TYPE_CHANNEL_IE   'C'
+#define CSCAN_TLV_TYPE_NPROBE_IE     'N'
+#define CSCAN_TLV_TYPE_ACTIVE_IE      'A'
+#define CSCAN_TLV_TYPE_PASSIVE_IE    'P'
+#define CSCAN_TLV_TYPE_HOME_IE         'H'
+#define CSCAN_TLV_TYPE_STYPE_IE        'T'
 
 extern int wl_iw_parse_channel_list_tlv(char** list_str, uint16* channel_list, \
 					int channel_num, int *bytes_left);
