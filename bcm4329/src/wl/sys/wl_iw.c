@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: wl_iw.c,v 1.51.4.9.2.6.4.124 2010/07/27 20:46:02 Exp $
+ * $Id: wl_iw.c,v 1.51.4.9.2.6.4.126 2010/07/30 21:23:11 Exp $
  */
 
 #include <wlioctl.h>
@@ -923,11 +923,11 @@ wl_iw_set_band(
 {
 	int error = -1;
 	char *p = extra;
-	char band;
+	uint band;
 
 	if (g_onoff == G_WLAN_SET_ON) {
 
-		band = *(extra + strlen(BAND_SET_CMD) + 1) - '0';
+		band = htod32((uint)*(extra + strlen(BAND_SET_CMD) + 1) - '0');
 
 		if ((band == WLC_BAND_AUTO) || (band == WLC_BAND_5G) || (band == WLC_BAND_2G)) {
 
@@ -941,7 +941,7 @@ wl_iw_set_band(
 			else  WL_ERROR(("%s: set band %d failed code %d\n", __FUNCTION__, \
 					band, error));
 		}
-		else  WL_ERROR(("%s Incorrect band setting, ignored\n", __FUNCTION__));
+		else  WL_ERROR(("%s Incorrect band setting %d, ignored\n", __FUNCTION__, band));
 	}
 
 	p += snprintf(p, MAX_WX_STRING, "FAIL");
@@ -2598,9 +2598,12 @@ wl_iw_add_bss_to_ss_cache(wl_scan_results_t *ss_list)
 		if (node) {
 			continue;
 		}
+
 		leaf = kmalloc(bi->length + WLC_IW_SS_CACHE_CTRL_FIELD_MAXLEN, GFP_KERNEL);
 		if (!leaf) {
 			MUTEX_UNLOCK_WL_SCAN_SET();
+			WL_ERROR(("Memory alloc failure %d\n", \
+				bi->length + WLC_IW_SS_CACHE_CTRL_FIELD_MAXLEN));
 			return -ENOMEM;
 		}
 
