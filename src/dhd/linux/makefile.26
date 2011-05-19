@@ -2,7 +2,7 @@
 # Makefile fragment for Linux 2.6
 # Broadcom DHD Driver
 #
-# Copyright (C) 1999-2009, Broadcom Corporation
+# Copyright (C) 1999-2011, Broadcom Corporation
 # 
 #         Unless you and Broadcom execute a separate written software license
 # agreement governing use of this software, this software is licensed to you
@@ -22,8 +22,20 @@
 # software in any way with any other Broadcom software provided under a license
 # other than the GPL, without Broadcom's express prior written consent.
 #
-# $Id: makefile.26,v 1.1.144.1 2008/05/07 22:53:44 Exp $
+# $Id: makefile.26,v 1.2.50.3 2011-02-07 23:29:49 Exp $
 
+ifdef COMPAT_WIRELESS
+NOSTDINC_FLAGS := -I$(COMPAT_WIRELESS)/include/ \
+        -include $(COMPAT_WIRELESS)/include/linux/compat-2.6.h 
+endif
+
+ifneq ($(findstring -nexus-,-$(TARGET)-),)
+
+obj-m += bcm4329.o
+bcm4329-objs = $(DHDOFILES)
+
+else
 obj-m += dhd.o
 dhd-objs = $(DHDOFILES)
+endif
 EXTRA_CFLAGS = $(DHDCFLAGS)

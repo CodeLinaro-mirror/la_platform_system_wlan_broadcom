@@ -1,7 +1,7 @@
 /*
  *  'Standard' SDIO HOST CONTROLLER driver - linux portion
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdstd_linux.c,v 1.11.18.2 2008/05/28 18:36:56 Exp $
+ * $Id: bcmsdstd_linux.c,v 1.14.2.8 2010-11-11 08:57:44 Exp $
  */
 
 #include <typedefs.h>
@@ -41,11 +41,14 @@ struct sdos_info {
 	wait_queue_head_t intr_wait_queue;
 };
 
+#define SDSTD_WAITBITS_TIMEOUT		(5 * HZ)	/* seconds * HZ */
+
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 0))
 #define BLOCKABLE()	(!in_atomic())
 #else
 #define BLOCKABLE()	(!in_interrupt())
 #endif
+
 
 /* Interrupt handler */
 static irqreturn_t
@@ -60,6 +63,7 @@ sdstd_isr(int irq, void *dev_id
 	bool ours;
 
 	sd = (sdioh_info_t *)dev_id;
+	sdos = (struct sdos_info *)sd->sdos_info;
 
 	if (!sd->card_init_done) {
 		sd_err(("%s: Hey Bogus intr...not even initted: irq %d\n", __FUNCTION__, irq));
@@ -70,7 +74,7 @@ sdstd_isr(int irq, void *dev_id
 		/* For local interrupts, wake the waiting process */
 		if (ours && sd->got_hcint) {
 			sd_trace(("INTR->WAKE\n"));
-			sdos = (struct sdos_info *)sd->sdos_info;
+/* 			sdos = (struct sdos_info *)sd->sdos_info; */
 			wake_up_interruptible(&sdos->intr_wait_queue);
 		}
 		return IRQ_RETVAL(ours);
@@ -126,6 +130,7 @@ sdstd_osinit(sdioh_info_t *sd)
 	return BCME_OK;
 }
 
+
 void
 sdstd_osfree(sdioh_info_t *sd)
 {
@@ -178,6 +183,7 @@ sdstd_lock(sdioh_info_t *sd)
 {
 	ulong flags;
 	struct sdos_info *sdos;
+	int    wait_count = 0;
 
 	sdos = (struct sdos_info *)sd->sdos_info;
 	ASSERT(sdos);
@@ -185,10 +191,17 @@ sdstd_lock(sdioh_info_t *sd)
 	sd_trace(("%s: %d\n", __FUNCTION__, sd->lockcount));
 
 	spin_lock_irqsave(&sdos->lock, flags);
-	if (sd->lockcount) {
-		sd_err(("%s: Already locked!\n", __FUNCTION__));
-		ASSERT(sd->lockcount == 0);
+	while (sd->lockcount)
+	{
+	    spin_unlock_irqrestore(&sdos->lock, flags);
+	    yield();
+		spin_lock_irqsave(&sdos->lock, flags);
+		if (++wait_count == 10000) {
+		    ASSERT(sd->lockcount == 0);
+		}
 	}
+	if (wait_count)
+		printk("sdstd_lock: wait count = %d\n", wait_count);
 	sdstd_devintr_off(sd);
 	sd->lockcount++;
 	spin_unlock_irqrestore(&sdos->lock, flags);
@@ -214,10 +227,24 @@ sdstd_unlock(sdioh_info_t *sd)
 	spin_unlock_irqrestore(&sdos->lock, flags);
 }
 
-uint16
-sdstd_waitbits(sdioh_info_t *sd, uint16 norm, uint16 err, bool yield)
+void
+sdstd_waitlockfree(sdioh_info_t *sd)
+{
+	if (sd->lockcount) {
+		printk("wait lock free\n");
+		while (sd->lockcount)
+		{
+		    yield();
+		}
+	}
+}
+
+/* Returns 0 for success, -1 for interrupted, -2 for timeout */
+int
+sdstd_waitbits(sdioh_info_t *sd, uint16 norm, uint16 err, bool yield, uint16 *bits)
 {
 	struct sdos_info *sdos;
+	int rc = 0;
 
 	sdos = (struct sdos_info *)sd->sdos_info;
 
@@ -235,7 +262,15 @@ sdstd_waitbits(sdioh_info_t *sd, uint16 norm, uint16 err, bool yield)
 	if (yield && BLOCKABLE()) {
 		/* Enable interrupts, wait for the indication, then disable */
 		sdstd_intrs_on(sd, norm, err);
-		wait_event_interruptible(sdos->intr_wait_queue, (sd->got_hcint));
+		rc = wait_event_interruptible_timeout(sdos->intr_wait_queue,
+		                                      (sd->got_hcint),
+		                                      SDSTD_WAITBITS_TIMEOUT);
+		if (rc < 0)
+			rc = -1;	/* interrupted */
+		else if (rc == 0)
+			rc = -2;	/* timeout */
+		else
+			rc = 0;		/* success */
 		sdstd_intrs_off(sd, norm, err);
 	} else
 #endif /* BCMSDYIELD */
@@ -245,5 +280,7 @@ sdstd_waitbits(sdioh_info_t *sd, uint16 norm, uint16 err, bool yield)
 
 	sd_trace(("%s: last_intrstatus 0x%04x\n", __FUNCTION__, sd->last_intrstatus));
 
-	return sd->last_intrstatus;
+	*bits = sd->last_intrstatus;
+
+	return rc;
 }

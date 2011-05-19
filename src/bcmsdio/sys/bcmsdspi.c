@@ -1,7 +1,7 @@
 /*
  * Broadcom BCMSDH to SPI Protocol Conversion Layer
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdspi.c,v 1.14.4.2.4.4.20.4 2009/09/24 01:28:41 Exp $
+ * $Id: bcmsdspi.c,v 1.25.6.1 2010-08-26 19:11:15 Exp $
  */
 
 #include <typedefs.h>
@@ -704,6 +704,12 @@ sdioh_start(sdioh_info_t *sd, int stage)
 
 int
 sdioh_stop(sdioh_info_t *sd)
+{
+	return SUCCESS;
+}
+
+int
+sdioh_waitlockfree(sdioh_info_t *sd)
 {
 	return SUCCESS;
 }

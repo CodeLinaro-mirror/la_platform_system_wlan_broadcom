@@ -1,7 +1,7 @@
 /*
  * Common code for dhd utility, hacked from wl utility
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -21,16 +21,17 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhdu.c,v 1.52.2.10.2.6.16.14 2009/09/28 23:29:58 Exp $
+ * $Id: dhdu.c,v 1.88.2.19 2011-01-19 23:47:10 Exp $
  */
 
-/* For backwards compatibility, the absense of the define 'BWL_NO_FILESYSTEM_SUPPORT'
+/* For backwards compatibility, the absence of the define 'BWL_NO_FILESYSTEM_SUPPORT'
  * implies that a filesystem is supported.
  */
 #if !defined(BWL_NO_FILESYSTEM_SUPPORT)
 #define BWL_FILESYSTEM_SUPPORT
 #endif
 
+#define PROP_TXSTATUS
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,9 +47,10 @@
 #include <bcmutils.h>
 #include <bcmendian.h>
 #include "dhdu.h"
-
-
 #include "miniopt.h"
+#include <proto/bcmip.h>
+#define IPV4_ADDR_LEN 4
+#include <proto/bt_amp_hci.h>
 
 #include <errno.h>
 
@@ -71,9 +73,15 @@ static cmd_func_t dhd_pktgen;
 static cmd_func_t dhd_sprom;
 static cmd_func_t dhd_sdreg;
 static cmd_func_t dhd_sd_msglevel, dhd_sd_blocksize, dhd_sd_mode, dhd_sd_reg;
-static cmd_func_t dhd_membytes, dhd_download, dhd_upload, dhd_vars, dhd_idleclock, dhd_idletime;
+static cmd_func_t dhd_dma_mode;
+static cmd_func_t dhd_membytes, dhd_download, dhd_dldn,
+	dhd_upload, dhd_vars, dhd_idleclock, dhd_idletime;
 static cmd_func_t dhd_logstamp;
 
+#ifdef PROP_TXSTATUS
+static cmd_func_t dhd_proptxstatusenable;
+static cmd_func_t dhd_proptxstatusmode;
+#endif
 static int dhd_var_getbuf(void *dhd, char *iovar, void *param, int param_len, void **bufptr);
 static int dhd_var_setbuf(void *dhd, char *iovar, void *param, int param_len);
 
@@ -87,7 +95,8 @@ static int file_size(char *fname);
 static int read_vars(char *fname, char *buf, int buf_maxlen);
 #endif
 
-
+static cmd_func_t wl_HCI_cmd;
+static cmd_func_t wl_HCI_ACL_data;
 
 /* dword align allocation */
 static union {
@@ -147,8 +156,12 @@ cmd_t dhd_cmds[] = {
 	"get/set maximum number of rx frames per scheduling"},
 	{ "txminmax", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
 	"get/set maximum number of tx frames per scheduling while rx frames outstanding"},
+	{ "dconpoll", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
+	"g/set dongle console polling interval (ms)"},
 	{ "dump", dhd_varstr, DHD_GET_VAR, -1,
 	"dump information"},
+	{ "cons", dhd_varstr, -1, DHD_SET_VAR,
+	"send string to device console (sd only)"},
 	{ "clearcounts", dhd_var_void, -1, DHD_SET_VAR,
 	"reset the bus stats shown in the dhd dump"},
 	{ "logdump", dhd_varstr, DHD_GET_VAR, -1,
@@ -171,6 +184,9 @@ cmd_t dhd_cmds[] = {
 	"\t--noreset    do not reset SOCRAM core before download\n"
 	"\t--norun      do not start dongle CPU after download\n"
 	"\tdefault <address> is 0\n"},
+	{ "dldn", dhd_dldn, -1, DHD_SET_VAR,
+	"download <binfile>\n"
+	"\tdownload file to specified dongle ram address 0\n"},
 	{ "vars", dhd_vars, DHD_GET_VAR, DHD_SET_VAR,
 	"vars [<file>]\n"
 	"\toverride SPROM vars with <file> (before download)\n"},
@@ -209,6 +225,8 @@ cmd_t dhd_cmds[] = {
 	"\t              read up to <-c> pkts every <-f> ticks until <-t>\n"
 	"\t              total reads\n"},
 #endif /* SDTEST */
+	{ "dngl_isolation", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
+	"g/set dongle isolation, so the dev could be disabled with out effecting the dongle state"},
 	{ "sdreg", dhd_sdreg, DHD_GET_VAR, DHD_SET_VAR,
 	"g/set sdpcmdev core register (f1) across SDIO (CMD53)"},
 	{ "sbreg", dhd_sdreg, DHD_GET_VAR, DHD_SET_VAR,
@@ -225,8 +243,8 @@ cmd_t dhd_cmds[] = {
 	"g/set blockmode"},
 	{ "sd_ints", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
 	"g/set client ints"},
-	{ "sd_dma", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
-	"g/set dma usage"},
+	{ "sd_dma", dhd_dma_mode, DHD_GET_VAR, DHD_SET_VAR,
+	"g/set dma usage: [PIO | SDMA | ADMA1 | ADMA2]"},
 	{ "sd_yieldcpu", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
 	"allow blocking (yield of CPU) on data xfer"},
 	{ "sd_minyield", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
@@ -257,10 +275,38 @@ cmd_t dhd_cmds[] = {
 	"SDIO Device drive strength in milliamps. (0=tri-state, 1-12mA)"},
 	{ "devreset", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
 	"Move device into or out of reset state (1/reset, or 0/operational)"},
-	{ "connstatus", dhd_varstr, DHD_GET_VAR, -1,
-	"get status of last connection attempt" },
 	{ "ioctl_timeout", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
 	"IOCTL response timeout (milliseconds)."},
+	{ "HCI_cmd", wl_HCI_cmd, -1, DHD_SET_VAR,
+	"carries HCI commands to the driver\n"
+	"\tusage: dhd HCI_cmd <command> <args>\n" },
+	{ "HCI_ACL_data", wl_HCI_ACL_data, -1, DHD_SET_VAR,
+	"carries HCI ACL data packet to the driver\n"
+	"\tusage: dhd HCI_ACL_data <logical link handle> <data>\n" },
+#ifdef PROP_TXSTATUS
+	{ "proptx", dhd_proptxstatusenable, DHD_GET_VAR, DHD_SET_VAR,
+	"enable/disable the proptxtstatus feature\n"
+	"0 - disabled\n"
+	"1 - enabled\n"},
+	{ "ptxmode", dhd_proptxstatusmode, DHD_GET_VAR, DHD_SET_VAR,
+	"set the proptxtstatus operation mode:\n"
+	"0 - Unsupported\n"
+	"1 - Use implied credit from a packet status\n"
+	"2 - Use explicit credit\n" },
+#endif
+	{ "sd_uhsimode", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
+	"g/set UHSI Mode"},
+#ifdef WLMEDIA_HTSF
+	{ "pktdlystatsz", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
+	"Specify the size of the delay statistics buffer\n"
+	"0 - disable"},
+#endif
+	{ "hsicsleep", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
+	"sleep/wake HSIC bus"},
+	{ "changemtu", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
+	"change the size of the mtu during runtime <1500-1752> Bytes\n"},
+	{ "hsicautosleep", dhd_varint, DHD_GET_VAR, DHD_SET_VAR,
+	"Enable/Disable HSIC bus automatic sleep/resume feature"},
 	{ NULL, NULL, 0, 0, NULL }
 };
 
@@ -406,6 +452,7 @@ dhd_list(void *dhd, cmd_t *garb, char **argv)
 		printf("%s\n", buf+row*80);
 
 	printf("\n");
+	free(buf);
 	return (0);
 }
 
@@ -669,6 +716,7 @@ static dbg_msg_t dhd_sd_msgs[] = {
 	{SDH_DATA_VAL,	"data"},
 	{SDH_CTRL_VAL,	"control"},
 	{SDH_LOG_VAL,	"log"},
+	{SDH_DMA_VAL,	"dma"},
 	{0,		NULL}
 };
 
@@ -683,7 +731,7 @@ dhd_sd_blocksize(void *dhd, cmd_t *cmd, char **argv)
 {
 	int ret;
 	int argc;
-	char *endptr;
+	char *endptr = NULL;
 	void *ptr = NULL;
 	int func, size;
 
@@ -698,7 +746,7 @@ dhd_sd_blocksize(void *dhd, cmd_t *cmd, char **argv)
 
 	func = strtol(argv[1], &endptr, 0);
 	if (*endptr != '\0') {
-		printf("Invaild function: %s\n", argv[1]);
+		printf("Invalid function: %s\n", argv[1]);
 		return USAGE_ERROR;
 	}
 
@@ -762,6 +810,56 @@ dhd_sd_mode(void *wl, cmd_t *cmd, char **argv)
 	return (ret);
 }
 
+static int
+dhd_dma_mode(void *wl, cmd_t *cmd, char **argv)
+{
+	int ret;
+	int argc;
+	int dmamode;
+
+	/* arg count */
+	for (argc = 0; argv[argc]; argc++);
+	argc--;
+
+	if (argv[1]) {
+		if (!stricmp(argv[1], "pio")) {
+			strcpy(argv[1], "0");
+		} else if (!strcmp(argv[1], "0")) {
+		} else if (!stricmp(argv[1], "dma")) {
+			strcpy(argv[1], "1");
+		} else if (!stricmp(argv[1], "sdma")) {
+			strcpy(argv[1], "1");
+		} else if (!strcmp(argv[1], "1")) {
+		} else if (!stricmp(argv[1], "adma1")) {
+			strcpy(argv[1], "2");
+		} else if (!stricmp(argv[1], "adma")) {
+			strcpy(argv[1], "3");
+		} else if (!stricmp(argv[1], "adma2")) {
+			strcpy(argv[1], "3");
+		} else {
+			return USAGE_ERROR;
+		}
+
+		ret = dhd_var_setint(wl, cmd, argv);
+
+	} else {
+		if ((ret = dhd_var_get(wl, cmd, argv))) {
+			return (ret);
+		} else {
+			dmamode = *(int32*)buf;
+
+			printf("DMA Mode is: %s\n",
+			       dmamode == 0 ? "PIO"
+			       : dmamode == 1 ? "SDMA"
+			       : dmamode == 2 ? "ADMA1"
+			       : dmamode == 3 ? "ADMA2"
+			       : "Unknown");
+		}
+	}
+
+	return (ret);
+}
+
 
 static int
 dhd_sdreg(void *dhd, cmd_t *cmd, char **argv)
@@ -769,7 +867,7 @@ dhd_sdreg(void *dhd, cmd_t *cmd, char **argv)
 	int ret;
 	sdreg_t sdreg;
 	uint argc;
-	char *ptr;
+	char *ptr = NULL;
 
 	UNUSED_PARAMETER(cmd);
 
@@ -991,7 +1089,7 @@ static int
 dhd_idletime(void *dhd, cmd_t *cmd, char **argv)
 {
 	int32 idletime;
-	char *endptr;
+	char *endptr = NULL;
 	int err = 0;
 
 	if (argv[1]) {
@@ -1040,7 +1138,7 @@ static int
 dhd_idleclock(void *dhd, cmd_t *cmd, char **argv)
 {
 	int32 idleclock;
-	char *endptr;
+	char *endptr = NULL;
 	int err = 0;
 
 	if (argv[1]) {
@@ -1331,7 +1429,6 @@ dhd_vars(void *dhd, cmd_t *cmd, char **argv)
 	int ret;
 	uint argc;
 	char *bufp;
-	char *vname;
 
 	UNUSED_PARAMETER(cmd);
 
@@ -1354,7 +1451,9 @@ dhd_vars(void *dhd, cmd_t *cmd, char **argv)
 #if defined(BWL_FILESYSTEM_SUPPORT)
 	case 1: /* set */
 	{
+		char *vname;
 		uint nvram_len;
+
 		vname = argv[1];
 
 		bufp = buf;
@@ -1440,6 +1539,40 @@ dhd_load_file_bytes(void *dhd, cmd_t *cmd, FILE *fp, int fsize, int start)
 }
 #endif   /* BWL_FILESYSTEM_SUPPORT */
 
+#ifdef PROP_TXSTATUS
+static int
+dhd_proptxstatusenable(void *dhd, cmd_t *cmd, char **argv)
+{
+	int flag = 0xdead;
+
+	if (argv[1]) {
+		flag = atoi(argv[1]);
+		dhd_iovar_setint(dhd, cmd->name, flag);
+	}
+	else {
+		dhd_iovar_getint(dhd, cmd->name, &flag);
+		printf("proptxstatus: %d\n", flag);
+	}
+	return 0;
+}
+
+static int
+dhd_proptxstatusmode(void *dhd, cmd_t *cmd, char **argv)
+{
+	int mode = 0xdead;
+
+	if (argv[1]) {
+		mode = atoi(argv[1]);
+		dhd_iovar_setint(dhd, cmd->name, mode);
+	}
+	else {
+		dhd_iovar_getint(dhd, cmd->name, &mode);
+		printf("proptxstatusmode: %d\n", mode);
+	}
+	return 0;
+}
+#endif /* PROP_TXSTATUS */
+
 static int
 dhd_download(void *dhd, cmd_t *cmd, char **argv)
 {
@@ -1453,18 +1586,18 @@ dhd_download(void *dhd, cmd_t *cmd, char **argv)
 	uint32 start = 0;
 	int ret = 0;
 	int fsize;
-
 	FILE *fp = NULL;
 	uint32 memsize;
 	char *memszargs[] = { "memsize", NULL };
-
 	char *bufp;
-
 	miniopt_t opts;
 	int opt_err;
 	uint nvram_len;
 	struct trx_header trx_hdr;
 	bool trx_file = FALSE;
+	bool overlays = FALSE;
+
+	UNUSED_PARAMETER(cmd);
 
 	/* Parse command-line options */
 	miniopt_init(&opts, "download", "", TRUE);
@@ -1520,7 +1653,6 @@ dhd_download(void *dhd, cmd_t *cmd, char **argv)
 		goto exit;
 	}
 
-
 	/* validate file size compared to memory size */
 	if ((fsize = file_size(fname)) < 0) {
 		ret = -1;
@@ -1540,14 +1672,14 @@ dhd_download(void *dhd, cmd_t *cmd, char **argv)
 		tmp_len = fread(&trx_hdr, sizeof(uint8), trx_hdr_len, fp);
 		if (tmp_len == trx_hdr_len) {
 			if (trx_hdr.magic == TRX_MAGIC) {
-				fprintf(stderr, "TRX file\n");
 				trx_file = TRUE;
-				/* trx header file format: image_size, rom_img_size, rom_load_adr */
-				fprintf(stderr, "dongle RAM Image size %d\n", trx_hdr.offsets[0]);
-				fprintf(stderr, "dongle ROM Image size %d\n", trx_hdr.offsets[1]);
-				fprintf(stderr, "dongle ROM Loadaddr 0x%x\n", trx_hdr.offsets[2]);
-				fsize = trx_hdr.offsets[0] + trx_hdr.offsets[1];
-				fprintf(stderr, "filesize is %d\n", fsize);
+				if (trx_hdr.flag_version & TRX_OVERLAYS) {
+					fprintf(stderr, "Image contains overlays but overlays "
+					        "not supported by this command\n");
+					ret = BCME_UNSUPPORTED;
+					goto exit;
+				} else {
+				}
 			}
 			else
 				fseek(fp, 0, SEEK_SET);
@@ -1563,12 +1695,15 @@ dhd_download(void *dhd, cmd_t *cmd, char **argv)
 
 	memsize = *(uint32*)buf;
 
+#ifdef PART_OF_RAM_AS_ROMSIM
+	/* only useful for cases where you want to sim some RAM as ROM */
 	if (memsize && ((uint32)fsize > memsize)) {
 		fprintf(stderr, "%s: file %s too large (%d > %d)\n",
 		        __FUNCTION__, fname, fsize, memsize);
 		ret = -1;
 		goto exit;
 	}
+#endif /* PART_OF_RAM_AS_ROMSIM */
 
 	/* do the download reset if not suppressed */
 	if (reset) {
@@ -1578,33 +1713,22 @@ dhd_download(void *dhd, cmd_t *cmd, char **argv)
 			goto exit;
 		}
 	}
+
 	if (trx_file)
 		fsize = trx_hdr.offsets[0];
+
 	/* Load the ram image */
 	if (dhd_load_file_bytes(dhd, cmd, fp, fsize, start)) {
 		fprintf(stderr, "%s: error loading the ramimage at addr 0x%x\n",
-			__FUNCTION__, start);
-			ret = -1;
-			goto exit;
-		}
+		        __FUNCTION__, start);
+		ret = -1;
+		goto exit;
+	}
+
 	if (trx_file) {
-		/* Load the rom library */
-		start = trx_hdr.offsets[2];
-		fsize = trx_hdr.offsets[1];
-
-		fprintf(stderr, "setting the maxsocram value 0x%x \n", start);
-		if (dhd_iovar_setint(dhd, "maxsocram", start)) {
-			fprintf(stderr, "%s: setting the maxram size to %d failed\n",
-				__FUNCTION__,  start);
-			goto exit;
+		if (overlays) {
+		} else {
 		}
-
-		if (dhd_load_file_bytes(dhd, cmd, fp, fsize, start)) {
-			fprintf(stderr, "%s: error loading the rom library at addr 0x%x\n",
-				__FUNCTION__,  start);
-			goto exit;
-		}
-
 	}
 
 	fclose(fp);
@@ -1646,6 +1770,130 @@ dhd_download(void *dhd, cmd_t *cmd, char **argv)
 exit:
 	if (fp)
 		fclose(fp);
+
+
+	return ret;
+#endif /* BWL_FILESYSTEM_SUPPORT */
+}
+
+static int
+dhd_dldn(void *dhd, cmd_t *cmd, char **argv)
+{
+#if !defined(BWL_FILESYSTEM_SUPPORT)
+	return (-1);
+#else
+	char *fname = NULL;
+	uint32 start = 0;
+	int ret = 0;
+	int fsize;
+	int fd = 0;
+
+	FILE *fp = NULL;
+	uint32 memsize;
+
+	uint len;
+	uint8 memblock[MEMBLOCK];
+
+	miniopt_t opts;
+	int opt_err;
+
+	UNUSED_PARAMETER(cmd);
+
+	/* Parse command-line options */
+	miniopt_init(&opts, "download", "", TRUE);
+	argv++;
+
+	while ((opt_err = miniopt(&opts, argv)) != -1) {
+		if (opt_err == 1) {
+			fprintf(stderr, "download options error\n");
+			ret = -1;
+			goto exit;
+		}
+		argv += opts.consumed;
+
+		if (opts.positional) {
+			if (fname) {
+				fprintf(stderr, "extra positional arg, %s\n",
+				        opts.valstr);
+				ret = -1;
+				goto exit;
+			}
+			if (!fname)
+				fname = opts.valstr;
+		} else {
+			fprintf(stderr, "unrecognized option %c\n", opts.opt);
+			ret = -1;
+			goto exit;
+		}
+	}
+
+	fd = dhd_set(dhd, DHD_DLDN_ST, NULL, 0);
+	if (fd < 0) {
+		ret = -1;
+		goto exit;
+	}
+
+	/* validate arguments */
+	if (!fname) {
+		fprintf(stderr, "filename required\n");
+		ret = -1;
+		goto exit;
+	}
+
+	/* validate file size compared to memory size */
+	if ((fsize = file_size(fname)) < 0) {
+		ret = -1;
+		goto exit;
+	}
+
+	memsize = 393216;
+
+	if (memsize && ((uint32)fsize > memsize)) {
+		fprintf(stderr, "%s: file %s too large (%d > %d)\n",
+		        __FUNCTION__, fname, fsize, memsize);
+		ret = -1;
+		goto exit;
+	}
+
+	/* read the file and push blocks down to memory */
+	if ((fp = fopen(fname, "rb")) == NULL) {
+		fprintf(stderr, "%s: unable to open %s: %s\n",
+		        __FUNCTION__, fname, strerror(errno));
+		ret = -1;
+		goto exit;
+	}
+
+	while ((len = fread(memblock, sizeof(uint8), MEMBLOCK, fp))) {
+		if (len < MEMBLOCK && !feof(fp)) {
+			fprintf(stderr, "%s: error reading file %s\n", __FUNCTION__, fname);
+			ret = -1;
+			goto exit;
+		}
+
+		ret = dhd_set(dhd, DHD_DLDN_WRITE, memblock, len);
+		if (ret) {
+			fprintf(stderr, "%s: error %d on writing %d membytes at 0x%08x\n",
+			        __FUNCTION__, ret, len, start);
+			goto exit;
+		}
+
+		start += len;
+	}
+
+	if (!feof(fp)) {
+		fprintf(stderr, "%s: error reading file %s\n", __FUNCTION__, fname);
+		ret = -1;
+		goto exit;
+	}
+	fclose(fp);
+	fp = NULL;
+
+exit:
+	if (fp)
+		fclose(fp);
+
+	if (fd)
+		dhd_set(dhd, DHD_DLDN_END, NULL, 0);
 
 	return ret;
 #endif /* BWL_FILESYSTEM_SUPPORT */
@@ -1784,7 +2032,7 @@ static int
 dhd_logstamp(void *dhd, cmd_t *cmd, char **argv)
 {
 	int ret;
-	char *endptr;
+	char *endptr = NULL;
 	uint argc;
 	int valn[2] = {0, 0};
 
@@ -1821,7 +2069,7 @@ dhd_sd_reg(void *dhd, cmd_t *cmd, char **argv)
 {
 	int ret;
 	sdreg_t sdreg;
-	char *endptr;
+	char *endptr = NULL;
 	uint argc;
 	void *ptr = NULL;
 
@@ -1911,8 +2159,8 @@ static int
 dhd_do_msglevel(void *dhd, cmd_t *cmd, char **argv, dbg_msg_t *dbg_msg)
 {
 	int ret, i;
-	uint val, last_val = 0, msglevel, msglevel_add = 0, msglevel_del = 0;
-	char *endptr;
+	uint val, last_val = 0, msglevel = 0, msglevel_add = 0, msglevel_del = 0;
+	char *endptr = NULL;
 
 	if ((ret = dhd_iovar_getint(dhd, cmd->name, (int*)&msglevel)) < 0)
 		return (ret);
@@ -2024,7 +2272,7 @@ dhd_var_setint(void *dhd, cmd_t *cmd, char **argv)
 	int32 val;
 	int len;
 	char *varname;
-	char *endptr;
+	char *endptr = NULL;
 	char *p;
 
 	if (cmd->set == -1) {
@@ -2059,7 +2307,7 @@ dhd_var_setint(void *dhd, cmd_t *cmd, char **argv)
 		p++;
 	}
 
-	/* skip the null */
+	/* skip the NUL */
 	p++;
 
 	memcpy(p, &val, sizeof(uint));
@@ -2102,7 +2350,6 @@ dhd_var_getint(void *dhd, cmd_t *cmd, char **argv)
 {
 	int err;
 	int32 val;
-
 	if (cmd->get == -1) {
 		printf("get not defined for %s\n", cmd->name);
 		return COMMAND_ERROR;
@@ -2138,6 +2385,7 @@ void
 dhd_printlasterror(void *dhd)
 {
 	char *cmd[2] = {"bcmerrorstr"};
+
 	if (dhd_var_get(dhd, NULL, cmd) != 0) {
 		fprintf(stderr, "%s: \nError getting the last error\n", dhdu_av0);
 	} else {
@@ -2162,7 +2410,7 @@ dhd_var_getbuf(void *dhd, char *iovar, void *param, int param_len, void **bufptr
 	memset(buf, 0, DHD_IOCTL_MAXLEN);
 	strcpy(buf, iovar);
 
-	/* include the null */
+	/* include the NUL */
 	len = strlen(iovar) + 1;
 
 	if (param_len)
@@ -2181,7 +2429,7 @@ dhd_var_setbuf(void *dhd, char *iovar, void *param, int param_len)
 	memset(buf, 0, DHD_IOCTL_MAXLEN);
 	strcpy(buf, iovar);
 
-	/* include the null */
+	/* include the NUL */
 	len = strlen(iovar) + 1;
 
 	if (param_len)
@@ -2283,7 +2531,169 @@ dhd_varstr(void *dhd, cmd_t *cmd, char **argv)
 		return (0);
 	} else {
 		str = *argv;
-		/* str length includes the NUL */
+		/* iovar buffer length includes NUL */
 		return dhd_var_setbuf(dhd, cmd->name, str, strlen(str) + 1);
 	}
+}
+
+
+
+#define MATCH_OP(op, opstr)	(strlen(op) == strlen(opstr) && strncmp(op, opstr, strlen(op)) == 0)
+
+static int
+wl_HCI_cmd(void *wl, cmd_t *cmd, char **argv)
+{
+	union {
+		char buf[HCI_CMD_PREAMBLE_SIZE + HCI_CMD_DATA_SIZE];
+		uint32 alignme;
+	} cbuf;
+	amp_hci_cmd_t *cpkt = (amp_hci_cmd_t *)&cbuf.buf[0];
+
+	char *op;
+	uint8 plen;
+
+	UNUSED_PARAMETER(cmd);
+
+	if (!*++argv)
+		return USAGE_ERROR;
+
+	/* recognize and encode operations */
+	op = *argv++;
+	if (MATCH_OP(op, "Read_Link_Quality")) {
+		cpkt->opcode = HCI_Read_Link_Quality;
+	} else if (MATCH_OP(op, "Read_Local_AMP_Info")) {
+		cpkt->opcode = HCI_Read_Local_AMP_Info;
+	} else if (MATCH_OP(op, "Read_Local_AMP_ASSOC")) {
+		cpkt->opcode = HCI_Read_Local_AMP_ASSOC;
+	} else if (MATCH_OP(op, "Write_Remote_AMP_ASSOC")) {
+		cpkt->opcode = HCI_Write_Remote_AMP_ASSOC;
+	} else if (MATCH_OP(op, "Create_Physical_Link")) {
+		cpkt->opcode = HCI_Create_Physical_Link;
+	} else if (MATCH_OP(op, "Accept_Physical_Link_Request")) {
+		cpkt->opcode = HCI_Accept_Physical_Link_Request;
+	} else if (MATCH_OP(op, "Disconnect_Physical_Link")) {
+		cpkt->opcode = HCI_Disconnect_Physical_Link;
+	} else if (MATCH_OP(op, "Create_Logical_Link")) {
+		cpkt->opcode = HCI_Create_Logical_Link;
+	} else if (MATCH_OP(op, "Accept_Logical_Link")) {
+		cpkt->opcode = HCI_Accept_Logical_Link;
+	} else if (MATCH_OP(op, "Disconnect_Logical_Link")) {
+		cpkt->opcode = HCI_Disconnect_Logical_Link;
+	} else if (MATCH_OP(op, "Logical_Link_Cancel")) {
+		cpkt->opcode = HCI_Logical_Link_Cancel;
+	} else if (MATCH_OP(op, "Short_Range_Mode")) {
+		cpkt->opcode = HCI_Short_Range_Mode;
+	} else if (MATCH_OP(op, "Read_Connection_Accept_Timeout")) {
+		cpkt->opcode = HCI_Read_Connection_Accept_Timeout;
+	} else if (MATCH_OP(op, "Write_Connection_Accept_Timeout")) {
+		cpkt->opcode = HCI_Write_Connection_Accept_Timeout;
+	} else if (MATCH_OP(op, "Read_Link_Supervision_Timeout")) {
+		cpkt->opcode = HCI_Read_Link_Supervision_Timeout;
+	} else if (MATCH_OP(op, "Write_Link_Supervision_Timeout")) {
+		cpkt->opcode = HCI_Write_Link_Supervision_Timeout;
+	} else if (MATCH_OP(op, "Reset")) {
+		cpkt->opcode = HCI_Reset;
+	} else if (MATCH_OP(op, "Enhanced_Flush")) {
+		cpkt->opcode = HCI_Enhanced_Flush;
+	} else if (MATCH_OP(op, "Read_Best_Effort_Flush_Timeout")) {
+		cpkt->opcode = HCI_Read_Best_Effort_Flush_Timeout;
+	} else if (MATCH_OP(op, "Write_Best_Effort_Flush_Timeout")) {
+		cpkt->opcode = HCI_Write_Best_Effort_Flush_Timeout;
+	} else if (MATCH_OP(op, "Read_Logical_Link_Accept_Timeout")) {
+		cpkt->opcode = HCI_Read_Logical_Link_Accept_Timeout;
+	} else if (MATCH_OP(op, "Write_Logical_Link_Accept_Timeout")) {
+		cpkt->opcode = HCI_Write_Logical_Link_Accept_Timeout;
+	} else if (MATCH_OP(op, "Read_Buffer_Size")) {
+		cpkt->opcode = HCI_Read_Buffer_Size;
+	} else if (MATCH_OP(op, "Read_Data_Block_Size")) {
+		cpkt->opcode = HCI_Read_Data_Block_Size;
+	} else if (MATCH_OP(op, "Set_Event_Mask_Page_2")) {
+		cpkt->opcode = HCI_Set_Event_Mask_Page_2;
+	} else if (MATCH_OP(op, "Flow_Spec_Modify")) {
+		cpkt->opcode = HCI_Flow_Spec_Modify;
+	} else if (MATCH_OP(op, "Read_Local_Version_Info")) {
+		cpkt->opcode = HCI_Read_Local_Version_Info;
+	} else if (MATCH_OP(op, "Read_Local_Supported_Commands")) {
+		cpkt->opcode = HCI_Read_Local_Supported_Commands;
+	} else if (MATCH_OP(op, "Read_Failed_Contact_Counter")) {
+		cpkt->opcode = HCI_Read_Failed_Contact_Counter;
+	} else if (MATCH_OP(op, "Reset_Failed_Contact_Counter")) {
+		cpkt->opcode = HCI_Reset_Failed_Contact_Counter;
+	} else {
+		printf("unsupported HCI command: %s\n", op);
+		return (-1);
+	}
+
+	plen = 0;
+	while (*argv && (plen < HCI_CMD_DATA_SIZE)) {
+		cpkt->parms[plen++] = (uint8)strtol(*argv++, NULL, 0);
+	}
+	cpkt->plen = plen;
+
+	return dhd_var_setbuf(wl, cmd->name, cpkt, HCI_CMD_PREAMBLE_SIZE + plen);
+}
+
+static int
+wl_HCI_ACL_data(void *wl, cmd_t *cmd, char **argv)
+{
+	/* Align struct. Also declare static so that large array isn't allocated
+	 * from the stack.
+	 */
+	static union {
+		uint8 buf[HCI_ACL_DATA_PREAMBLE_SIZE + 2048];
+		uint32 alignme;
+	} g_hci_dbuf;
+
+	amp_hci_ACL_data_t *dpkt = (amp_hci_ACL_data_t *)&g_hci_dbuf.buf[0];
+	uint16 dlen;
+
+	if (!*++argv)
+		return USAGE_ERROR;
+
+	/* get logical link handle */
+	dpkt->handle = (HCI_ACL_DATA_BC_FLAGS | HCI_ACL_DATA_PB_FLAGS);
+	dpkt->handle |= (uint16)strtol(*argv++, NULL, 0);
+
+	/* get data */
+	dlen = 0;
+	while (*argv && (dlen < 2048)) {
+		dpkt->data[dlen++] = (uint8)strtol(*argv++, NULL, 0);
+	}
+	dpkt->dlen = dlen;
+
+	return dhd_var_setbuf(wl, cmd->name, dpkt, HCI_ACL_DATA_PREAMBLE_SIZE + dlen);
+}
+
+/* These two utility functions are used by dhdu_linux.c
+ * The code is taken from wlu.c.
+ */
+int
+dhd_atoip(const char *a, struct ipv4_addr *n)
+{
+	char *c;
+	int i = 0;
+
+	for (;;) {
+	        n->addr[i++] = (uint8)strtoul(a, &c, 0);
+	        if (*c++ != '.' || i == IPV4_ADDR_LEN)
+	                break;
+	        a = c;
+	}
+	return (i == IPV4_ADDR_LEN);
+}
+
+int
+dhd_ether_atoe(const char *a, struct ether_addr *n)
+{
+	char *c;
+	int i = 0;
+
+	memset(n, 0, ETHER_ADDR_LEN);
+	for (;;) {
+	        n->octet[i++] = (uint8)strtoul(a, &c, 16);
+	        if (!*c++ || i == ETHER_ADDR_LEN)
+	                break;
+	        a = c;
+	}
+	return (i == ETHER_ADDR_LEN);
 }

@@ -1,7 +1,7 @@
 
 # GNU Makefile for Broadcom BCMSDH Lower-level Driver
 #
-# Copyright (C) 1999-2009, Broadcom Corporation
+# Copyright (C) 1999-2011, Broadcom Corporation
 # 
 #         Unless you and Broadcom execute a separate written software license
 # agreement governing use of this software, this software is licensed to you
@@ -21,7 +21,7 @@
 # software in any way with any other Broadcom software provided under a license
 # other than the GPL, without Broadcom's express prior written consent.
 #
-# $Id: Makefile,v 1.5.8.4.20.1 2009/01/16 18:08:37 Exp $
+# $Id: Makefile,v 1.12 2009-04-09 19:40:51 Exp $
 #
 
 # Try a couple of places for LINUXDIR if not specified

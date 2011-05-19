@@ -1,7 +1,7 @@
 
 # GNU Makefile for Broadcom Dongle Host Driver
 #
-# Copyright (C) 1999-2009, Broadcom Corporation
+# Copyright (C) 1999-2011, Broadcom Corporation
 # 
 #         Unless you and Broadcom execute a separate written software license
 # agreement governing use of this software, this software is licensed to you
@@ -21,8 +21,17 @@
 # software in any way with any other Broadcom software provided under a license
 # other than the GPL, without Broadcom's express prior written consent.
 #
-# $Id: Makefile,v 1.55.2.6.2.10.12.25 2009/10/08 01:29:00 Exp $
+# $Id: Makefile,v 1.93.6.24 2011-02-10 02:31:08 Exp $
 #
+
+# Although 32ON64 flag is supposed to be passed from caller, set it 
+# if not set by caller on certain kernels and platforms
+ifeq ($(shell uname -m),x86_64)
+     ifneq ($(findstring x86_64,$(LINUXVER)),x86_64)
+          export 32ON64=1
+          # $(warning Passing 32ON64 flag to force 32bit driver for $(LINUXVER))
+     endif # LINUXVER
+endif # CURPROC
 
 # Try a couple of places for LINUXDIR if not specified
 ifeq ($(LINUXDIR),)
@@ -57,6 +66,9 @@ endif # LINUXVER
 # check if 2.4 kernel or 2.5+ kernel
 BCM_KVER:=$(shell echo $(LINUXVER) | cut -c1-3 | sed 's/2\.[56]/2\.6/')
 
+LINUX_MAJOR=$(shell echo $(LINUXVER) | cut -c3-3)
+LINUX_MINOR=$(shell echo $(LINUXVER) | cut -c5-6)
+
 # Allow CROSS_COMPILE to specify compiler base
 CC := $(CROSS_COMPILE)gcc
 LD := $(CROSS_COMPILE)ld
@@ -67,20 +79,23 @@ OBJCOPY := $(CROSS_COMPILE)objcopy
 ifeq ($(SRCBASE),)
 SRCBASE := $(shell /bin/pwd)/../..
 endif
-vpath %.c $(SRCBASE)/dhd/sys $(SRCBASE)/shared $(SRCBASE)/bcmsdio/sys $(SRCBASE)/wl/sys
+vpath %.c $(SRCBASE)/dhd/sys $(SRCBASE)/shared $(SRCBASE)/bcmsdio/sys $(SRCBASE)/wl/sys $(SRCBASE)/wl/phy
 
 ## Initialize DFLAGS
 DFLAGS :=
+CFILES :=
 
 
 # basic options (defines in DFLAGS, includes in IFLAGS)
-DFLAGS += -DLINUX -DSRCBASE=\"$(SRCBASE)\" -DBCMDRIVER -DBCMDONGLEHOST -DDHDTHREAD -DBCMWPA2 -DBCMWAPI_WPI
-DFLAGS += -DUNRELEASEDCHIP
+DFLAGS += -DLINUX -DSRCBASE=\"$(SRCBASE)\" -DBCMDRIVER -DBCMDONGLEHOST
+DFLAGS += -DUNRELEASEDCHIP -DBCMDMA32
+DFLAGS += -DWLBTAMP
+DFLAGS += -DBCMFILEIMAGE
 ifeq ($(BCMQT),1)
 	DFLAGS += -DBCMSLTGT -DBCMQT
 endif
 ifeq ($(WLTEST),1)
-	DFLAGS += -DWLTEST -DIOCTL_RESP_TIMEOUT=20000
+	DFLAGS += -DIOCTL_RESP_TIMEOUT=20000
 	DFLAGS += -DDHD_SPROM
 endif
 
@@ -113,6 +128,7 @@ IFLAGS += -I$(SRCBASE)/shared
 IFLAGS += -I$(SRCBASE)/dhd/sys 
 IFLAGS += -I$(SRCBASE)/dongle 
 IFLAGS += -I$(SRCBASE)/wl/sys
+IFLAGS += -I$(SRCBASE)/wl/phy
 
 ifneq ($(wildcard $(LINUXDIR)/.config),)
 include $(LINUXDIR)/.config
@@ -122,22 +138,22 @@ CONFIG_WIRELESS_EXT=y
 DFLAGS += -DCONFIG_WIRELESS_EXT
 endif
 
-ifeq ($(CONFIG_MMC_MSM7X00A),y)
+ifeq ($(CONFIG_MMC_MSM7X00A),y) 
 DFLAGS += -Dlinux
-DFLAGS += -DDHD_SDALIGN=64 -DMAX_HDR_READ=64 -DDHD_FIRSTREAD=64
-endif
+DFLAGS += -DDHD_SDALIGN=64 -DMAX_HDR_READ=64 -DDHD_FIRSTREAD=64 
+endif 
 
 WFLAGS := -Wall -Wstrict-prototypes
 ifeq (,$(findstring 2.4.18,$(LINUXVER)))
 WFLAGS += -Werror
 endif
 
-CFILES:= dhd_linux.c linux_osl.c bcmutils.c dhd_common.c dhd_custom_gpio.c
-CFILES += siutils.c sbutils.c aiutils.c hndpmu.c
+CFILES += dhd_linux.c linux_osl.c bcmutils.c bcmevent.c dhd_common.c dhd_custom_gpio.c
+CFILES += siutils.c sbutils.c aiutils.c hndpmu.c dhd_bta.c
 
 # threading options
-ifneq ($(findstring -nothread-,-$(TARGET)-),)
-DFLAGS += -UDHDTHREAD
+ifeq ($(findstring -nothread-,-$(TARGET)-),)
+DFLAGS += -DDHDTHREAD
 endif
 
 # Building gpl provides thread prioritization
@@ -146,6 +162,12 @@ CFILES += dhd_linux_sched.c
 DFLAGS += -DDHD_GPL -DDHD_SCHED
 endif
 
+# Building hsic for 43239, 43236 and 4330
+ifneq ($(findstring -hsic-,-$(TARGET)-),)
+DFLAGS += -DEXTENDED_VID_PID=' { USB_DEVICE(0x0a5c, 0xbd1b) }, \
+                               { USB_DEVICE(0x0a5c, 0xbd17) }, \
+                                { USB_DEVICE(0x0a5c, 0xbd19) }'
+endif
 ifeq ($(WLTEST),1)
 	CFILES += bcmsrom.c bcmotp.c
 endif
@@ -165,6 +187,14 @@ ifneq ($(findstring -debug-,-$(TARGET)-),)
 DFLAGS += -DDHD_DEBUG -DSDTEST
 endif
 
+# enable queuing in host
+ifneq ($(findstring -sdstd-,-$(TARGET)-),)
+DFLAGS += -DPROP_TXSTATUS
+ifneq ($(findstring -dbgwlfc-,-$(TARGET)-),)
+DFLAGS += -DPROP_TXSTATUS_DEBUG
+endif
+endif
+
 # Make big-endian a separate option
 ifneq ($(findstring -be-,-$(TARGET)-),)
 DFLAGS += -DIL_BIGENDIAN
@@ -173,7 +203,7 @@ endif
 ifneq ($(findstring -dnglimage-,-$(TARGET)-),)
 ## Embeddable dongle image name
 DNGL_IMAGE_NAME ?= 4325b0/sdio-g-cdc-reclaim-idsup-wme
-DFLAGS += -DBCMEMBEDIMAGE -DIMAGE_NAME="$(DNGL_IMAGE_NAME)"
+DFLAGS += -DBCM_DNGL_EMBEDIMAGE -DIMAGE_NAME="$(DNGL_IMAGE_NAME)"
 IFLAGS += -I$(SRCBASE)/dongle/rte/wl/builds/$(DNGL_IMAGE_NAME)
 endif
 
@@ -181,44 +211,132 @@ ifneq ($(findstring -cdc-,-$(TARGET)-),)
 DFLAGS += -DBDC -DTOE 
 DFLAGS += -DDHD_BCMEVENTS -DSHOW_EVENTS
 CFILES += dhd_cdc.c
-ifneq ($(findstring -apsta-,-$(TARGET)-),)
-DFLAGS += -DAP -DAPSTA_PINGTEST
-endif
 endif
 ifneq ($(findstring -rndis-,-$(TARGET)-),)
 DFLAGS += -DRNDIS
 CFILES += dhd_rndis.c
 endif
 		  
+ifneq ($(findstring -dbususb-,-$(TARGET)-),)
+DFLAGS += -DBCMDHDUSB -DBCMDBUS
+CFILES += dbus.c dbus_usb.c dbus_usb_linux.c
+endif
+ifneq ($(findstring -dbususb-dnglimage-,-$(TARGET)-),)
+DFLAGS += -DBCMDHDUSB -DBCMDBUS
+DFLAGS += -DBCM_DNGL_EMBEDIMAGE
+CFILES += dbus.c dbus_usb.c dbus_usb_linux.c
+endif
 ifneq ($(findstring -usb-,-$(TARGET)-),)
-DFLAGS += -DBCMDHDUSB
-CFILES += dhd_usb_linux.c
+DFLAGS += -DBCMDHDUSB -DBCMDBUS
+CFILES += dbus.c dbus_usb.c dbus_usb_linux.c
+else
+# no usb overlay support for now
+DFLAGS += -DDONGLEOVERLAYS
+endif
+ifneq ($(findstring -dbus-,$(TARGET)-),)
+DFLAGS += -DBCMDBUS -DBCMSDIO
+CFILES += dbus.c dbus_sdio.c dbus_sdio_linux.c
+endif
+ifneq ($(findstring -dbussdstd-,$(TARGET)-),)
+DFLAGS += -DBCMSDIO -DBCMSDIOH_STD
+CFILES += bcmsdh.c bcmsdstd.c bcmsdstd_linux.c bcmsdh_linux.c
+DFLAGS += -DBCMDBUS
+CFILES += dbus.c dbus_sdio.c dbus_sdio_linux.c
 endif
 ifneq ($(findstring -sdio-,-$(TARGET)-),)
 DFLAGS += -DBCMSDIO
 CFILES += dhd_sdio.c
 endif
+ifneq ($(findstring -sdbcm-,$(TARGET)-),)
+DFLAGS += -DBCMSDIO -DBCMSDIOH_BCM -DTESTDONGLE
+CFILES += dhd_sdio.c bcmsdh.c bcmsdbrcm.c bcmsdbrcm_linux.c bcmsdh_linux.c hnddma.c
+endif
 ifneq ($(findstring -sdstd-,$(TARGET)-),)
 DFLAGS += -DBCMSDIO -DBCMSDIOH_STD
 CFILES += dhd_sdio.c bcmsdh.c bcmsdstd.c bcmsdstd_linux.c bcmsdh_linux.c
+ifneq ($(findstring -hc3-,$(TARGET)-),)
+DFLAGS += -DSDHOST3=1
 endif
+endif
+ifneq ($(findstring -nexus-,-$(TARGET)-),)
+DFLAGS += -Dlinux
+DFLAGS += -DOEM_ANDROID
+DFLAGS += -DBCMDBG
+DFLAGS += -DDHD_USE_STATIC_BUF
+DFLAGS += -DCONFIG_MACH_MAHIMAHI
+DFLAGS += -DCUSTOM_OOB_GPIO_NUM=299
+DFLAGS += -DOOB_INTR_ONLY
+DFLAGS += -DMMC_SDIO_ABORT
+DFLAGS += -DCONFIG_FIRST_SCAN
+DFLAGS += -DBCMSDIO -DDHD_GPL -DBCMLXSDMMC -DBCMPLATFORM_BUS 
+ifeq ("$(LINUX_MINOR)", "35")
+$(warning : extra defintion for Android Gingerbread **)
+DFLAGS += -DHW_OOB
+#DFLAGS += -DCSCAN
+endif
+ifeq ("$(LINUX_MINOR)", "38")
+$(warning : extra defintion for Android Gingerbread **)
+DFLAGS += -DHW_OOB
+#DFLAGS += -DCSCAN
+endif
+CFILES += dhd_sdio.c bcmsdh_sdmmc.c bcmsdh.c bcmsdh_linux.c bcmsdh_sdmmc_linux.c
+
+ifneq ($(findstring -cfg80211-,-$(TARGET)-),)
+ifndef COMPAT_WIRELESS
+ifneq ("$(LINUX_MINOR)", "38")
+DFLAGS += -DANDROID_WIRELESS_PATCH
+COMPAT_WIRELESS=/projects/hnd/tools/linuxwireless/compat-wireless
+export COMPAT_WIRELESS
+else
+DFLAGS += -DNEW_COMPAT_WIRELESS
+endif
+endif
+
+CFILES += wl_cfg80211.c
+DFLAGS += -DWL_CFG80211
+DFLAGS += -DWLP2P
+CFILES += wl_cfgp2p.c
+endif
+
+else
 ifneq ($(findstring -oob-,-$(TARGET)-),)
 DFLAGS += -DOOB_INTR_ONLY
+DFLAGS += -DHW_OOB
+DFLAGS += -DMMC_SDIO_ABORT
 else
 ifneq ($(findstring -sdmmc-,-$(TARGET)-),)
-DFLAGS += -DSDIO_ISR_THREAD
-endif
-endif
-ifneq ($(findstring -sdmmc-,-$(TARGET)-),)
-DFLAGS += -DBCMSDIO -DDHD_GPL -DBCMLXSDMMC -DBCMPLATFORM_BUS 
+DFLAGS += -DBCMSDIO -DDHD_GPL -DBCMLXSDMMC -DBCMPLATFORM_BUS -DSDIO_ISR_THREAD
 CFILES += dhd_sdio.c bcmsdh_sdmmc.c bcmsdh.c bcmsdh_linux.c bcmsdh_sdmmc_linux.c
+endif
+endif
+endif
+
+
+
+ifneq ($(findstring -sdiofd-,-$(TARGET)-),)
+DFLAGS += -DBCMSDIO -DBCMSDH_FD
+CFILES += dhd_sdio.c bcmsdh_fd.c bcmsdh.c bcmsdh_linux.c bcmsdh_fd_linux.c
 endif
 ifneq ($(findstring -sdspi-,$(TARGET)-),)
 DFLAGS += -DBCMSDIO -DBCMSDIOH_SPI -DTESTDONGLE # -DBCMSDYIELD
 CFILES += dhd_sdio.c bcmsdh.c bcmsdspi.c bcmsdspi_linux.c bcmsdh_linux.c 
 endif
+ifneq ($(findstring -gspi-,$(TARGET)-),)
+DFLAGS += -DBCMSDIO -DBCMSDIOH_SPI -DTESTDONGLE -DBCMSPI
+CFILES += dhd_sdio.c bcmsdh.c bcmspibrcm.c bcmsdspi_linux.c bcmsdh_linux.c 
+endif
+ifneq ($(findstring -gspibcm,$(TARGET)-),)
+DFLAGS += -DBCMSDIO -DBCMSDIOH_SPI -DTESTDONGLE -DBCMSPI
+CFILES += dhd_sdio.c bcmsdh.c bcmgspi.c bcmsdbrcm_linux.c bcmsdh_linux.c hnddma.c
+endif
 ifneq ($(findstring -pci,$(TARGET)-),)
 CFILES += bcmpcispi.c
+endif
+ifneq ($(findstring -cheetah,$(TARGET)-),)
+CFILES += bcmcheetahspi.c
+endif
+ifneq ($(findstring -u2c,$(TARGET)-),)
+CFILES += bcmu2cspi.c
 endif
 ifneq ($(findstring -sdext-,$(TARGET)-),)
 DFLAGS += -DBCMSDIO -DTESTDONGLE
@@ -228,13 +346,24 @@ ifneq ($(findstring -intc1,$(shell echo $(LINUXVER))),)
 DFLAGS += -DSANDGATE2G
 endif
 
-CFLAGS += -fshort-wchar $(DFLAGS) $(WFLAGS) $(IFLAGS) $(CUSTOM_FLAGS)
+ifneq ($(findstring -n2dbg-,$(TARGET)-),)
+DFLAGS += -DWLMEDIA_HTSF -DHOST_TS
+endif
+
+#ifdef WIFI_ACT_FRAME
+DFLAGS += -DWIFI_ACT_FRAME
+#endif
+
+CFLAGS += -fshort-wchar $(DFLAGS) $(WFLAGS) $(IFLAGS)
 
 LDFLAGS := -r
 MODULES := dhd.o
 ifeq ($(BCM_KVER), 2.6)
   ##Kernel module names in 2.6 kernel have .ko suffix
   KMODULES:=dhd.ko
+  ifneq ($(findstring -nexus-,$(TARGET)-),)
+      KMODULES:=bcm4329.ko
+  endif
 else
   KMODULES:=$(MODULES)
 endif
@@ -252,12 +381,26 @@ else
 endif
 
 TARGETS := \
-	dhd-cdc-usb dhd-cdc-sdstd \
-	dhd-cdc-sdspi-pci dhd-cdc-sdmmc-gpl dhd-cdc-sdmmc-oob-gpl
+	dhd-cdc-usb dhd-cdc-dbususb dhd-cdc-dbususb-dnglimage dhd-cdc-sdio dhd-cdc-dbus dhd-cdc-sdbcm dhd-cdc-sdstd \
+	dhd-cdc-dbussdstd dhd-cdc-sdspi-pci dhd-cdc-sdspi-cheetah dhd-cdc-sdspi-u2c dhd-cdc-sdmmc-nexus-gpl dhd-cdc-sdmmc-nexus-cfg80211-gpl\
+	dhd-cdc-sdstd-nothread dhd-cdc-sdmmc-gpl \
+	dhd-cdc-usb-gpl dhd-cdc-usb-hsic-gpl dhd-cdc-usb-hsic-padwar-gpl
 
+TARGETS += dhd-cdc-usb-gpl-apsta
+TARGETS += dhd-cdc-sdstd-apsta
 TARGETS += \
-	dhd-cdc-sdio-dnglimage dhd-cdc-sdspi-pci-dnglimage \
-	dhd-cdc-gspi-pci
+	dhd-cdc-sdio-dnglimage dhd-cdc-sdbcm-dnglimage \
+	dhd-cdc-sdstd-dnglimage dhd-cdc-dbussdstd-dnglimage \
+	dhd-cdc-dbus-dnglimage dhd-cdc-sdspi-pci-dnglimage \
+	dhd-cdc-sdspi-cheetah-dnglimage dhd-cdc-gspi-pci \
+	dhd-cdc-gspibcm \
+	dhd-cdc-sdstd-hc3 \
+	dhd-cdc-sdstd-n2dbg \
+	dhd-cdc-sdstd-n2dbg-debug-nothread \
+	dhd-cdc-sdstd-debug-nothread \
+	dhd-cdc-sdstd-largemtu \
+	dhd-cdc-sdstd-debug-largemtu 
+
 #ifdef RNDIS
 TARGETS += dhd-rndis-usb
 #endif
@@ -297,7 +440,7 @@ ifneq ($(BCM_KVER), 2.6)
 endif
 	$(MAKE) -C $(OBJDIR) -f $(SRCBASE)/dhd/linux/Makefile SRCBASE=$(SRCBASE) modules
 ifeq ($(BCM_KVER), 2.6)
-	$(OBJCOPY) --strip-unneeded $(OBJDIR)/dhd.ko $(OBJDIR)/dhd.ko.stripped
+	$(OBJCOPY) --strip-unneeded $(OBJDIR)/$(KMODULES) $(OBJDIR)/$(KMODULES).stripped
 else
 	$(OBJCOPY) --strip-unneeded $(OBJDIR)/dhd.o $(OBJDIR)/dhd.o.stripped
 endif

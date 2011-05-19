@@ -1,7 +1,7 @@
 /*
  * Misc system wide definitions
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -20,7 +20,8 @@
  *      Notwithstanding the above, under no circumstances may you combine this
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
- * $Id: bcmdefs.h,v 13.38.4.10.2.7.20.1 2009/07/09 00:03:10 Exp $
+ *
+ * $Id: bcmdefs.h,v 13.68.2.8 2011-01-08 04:04:19 Exp $
  */
 
 
@@ -29,12 +30,21 @@
 
 
 
-
-
-
-
 #define bcmreclaimed 		0
+#define _data	_data
+#define _fn	_fn
+#define _data	_data
+#define _fn		_fn
+#define _fn	_fn
 #define CONST	const
+#define BCMFASTPATH
+
+
+
+
+#define _data	_data
+#define _fn		_fn
+#define _fn	_fn
 #define STATIC	static
 
 
@@ -45,6 +55,7 @@
 #define JTAG_BUS		4	
 #define USB_BUS			5	
 #define SPI_BUS			6	
+#define RPC_BUS			7	
 
 
 #ifdef BCMBUSTYPE
@@ -77,6 +88,12 @@
 #define CHIPID(chip)	(chip)
 #endif
 
+#ifdef BCMCHIPREV
+#define CHIPREV(rev)	(BCMCHIPREV)
+#else
+#define CHIPREV(rev)	(rev)
+#endif
+
 
 #define DMADDR_MASK_32 0x0		
 #define DMADDR_MASK_30 0xc0000000	
@@ -87,14 +104,73 @@
 #define	DMADDRWIDTH_63  63 
 #define	DMADDRWIDTH_64  64 
 
+#ifdef BCMDMA64OSL
+typedef struct {
+	uint32 loaddr;
+	uint32 hiaddr;
+} dma64addr_t;
+
+typedef dma64addr_t dmaaddr_t;
+#define PHYSADDRHI(_pa) ((_pa).hiaddr)
+#define PHYSADDRHISET(_pa, _val) \
+	do { \
+		(_pa).hiaddr = (_val);		\
+	} while (0)
+#define PHYSADDRLO(_pa) ((_pa).loaddr)
+#define PHYSADDRLOSET(_pa, _val) \
+	do { \
+		(_pa).loaddr = (_val);		\
+	} while (0)
+
+#else
+typedef unsigned long dmaaddr_t;
+#define PHYSADDRHI(_pa) (0)
+#define PHYSADDRHISET(_pa, _val)
+#define PHYSADDRLO(_pa) ((_pa))
+#define PHYSADDRLOSET(_pa, _val) \
+	do { \
+		(_pa) = (_val);			\
+	} while (0)
+#endif 
+
+
+typedef struct  {
+	dmaaddr_t addr;
+	uint32	  length;
+} hnddma_seg_t;
+
 #define MAX_DMA_SEGS 4
 
 
-#define BCMEXTRAHDROOM 160
+typedef struct {
+	void *oshdmah; 
+	uint origsize; 
+	uint nsegs;
+	hnddma_seg_t segs[MAX_DMA_SEGS];
+} hnddma_seg_map_t;
+
+
+
+
+#if defined(BCM_RPC_NOCOPY) || defined(BCM_RCP_TXNOCOPY)
+
+#define BCMEXTRAHDROOM 220
+#elif defined(BCM43237) && defined(BCMPKTPOOL) && defined(DMATXRC)
+#define BCMEXTRAHDROOM 0
+#else
+#define BCMEXTRAHDROOM 172
+#endif
 
 
 #define BCMDONGLEHDRSZ 12
+#define BCMDONGLEPADSZ 16
 
+#define BCMDONGLEOVERHEAD	(BCMDONGLEHDRSZ + BCMDONGLEPADSZ)
+
+
+#if defined(BCMASSERT_LOG)
+#define BCMASSERT_SUPPORT
+#endif 
 
 
 #define BITFIELD_MASK(width) \
@@ -116,8 +192,6 @@
 
 
 #define	MAXSZ_NVRAM_VARS	4096
-
-
 
 #define LOCATOR_EXTERN static
 

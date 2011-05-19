@@ -1,11 +1,8 @@
-#ifndef	_sdio_api_h_
-#define	_sdio_api_h_
-
 /*
  * Definitions for API from sdio common code (bcmsdh) to individual
  * host controller drivers.
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -25,14 +22,12 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdbus.h,v 13.11.14.2.16.4 2009/09/30 05:11:12 Exp $
+ * $Id: bcmsdbus.h,v 13.17.86.2 2010-12-23 01:13:20 Exp $
  */
 
-/*
- * The following were:
- * 	incorrectly in bcmsdio.h
- * 	incorrectly named using SDIOH which indicates BRCM SDIO FPGA host controller
- */
+#ifndef	_sdio_api_h_
+#define	_sdio_api_h_
+
 
 #define SDIOH_API_RC_SUCCESS                          (0x00)
 #define SDIOH_API_RC_FAIL	                      (0x01)
@@ -79,7 +74,6 @@ extern SDIOH_API_RC sdioh_interrupt_set(sdioh_info_t *si, bool enable_disable);
 extern bool sdioh_interrupt_pending(sdioh_info_t *si);
 #endif
 
-
 /* read or write one byte using cmd52 */
 extern SDIOH_API_RC sdioh_request_byte(sdioh_info_t *si, uint rw, uint fnc, uint addr, uint8 *byte);
 
@@ -111,6 +105,9 @@ extern int sdioh_abort(sdioh_info_t *si, uint fnc);
 /* Start and Stop SDIO without re-enumerating the SD card. */
 extern int sdioh_start(sdioh_info_t *si, int stage);
 extern int sdioh_stop(sdioh_info_t *si);
+
+/* Wait system lock free */
+extern int sdioh_waitlockfree(sdioh_info_t *si);
 
 /* Reset and re-initialize the device */
 extern int sdioh_sdio_reset(sdioh_info_t *si);

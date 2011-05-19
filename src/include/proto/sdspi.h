@@ -1,7 +1,7 @@
 /*
  * SD-SPI Protocol Standard
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -21,8 +21,11 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: sdspi.h,v 9.1.20.1 2008/05/06 22:59:19 Exp $
+ * $Id: sdspi.h,v 9.2.120.1 2010-11-15 17:56:25 Exp $
  */
+
+#ifndef	_SD_SPI_H
+#define	_SD_SPI_H
 
 #define SPI_START_M		BITFIELD_MASK(1)	/* Bit [31] 	- Start Bit */
 #define SPI_START_S		31
@@ -69,3 +72,5 @@
 #define SDSPI_START_BLOCK	0xFE	/* SD Start Block Token */
 #define SDSPI_IDLE_PAD		0xFF	/* SD-SPI idle value for MOSI */
 #define SDSPI_START_BIT_MASK	0x80
+
+#endif /* _SD_SPI_H */

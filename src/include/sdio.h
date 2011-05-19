@@ -2,7 +2,7 @@
  * SDIO spec header file
  * Protocol and standard (common) device definitions
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -22,7 +22,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: sdio.h,v 13.24.4.1.4.1 2008/05/06 22:57:29 Exp $
+ * $Id: sdio.h,v 13.27.14.1 2010-09-07 13:37:45 Exp $
  */
 
 #ifndef	_SDIO_H
@@ -79,6 +79,12 @@ typedef volatile struct {
 #define SDIOD_CCCR_BLKSIZE_1		0x11
 #define SDIOD_CCCR_POWER_CONTROL	0x12
 #define SDIOD_CCCR_SPEED_CONTROL	0x13
+#define SDIOD_CCCR_UHSI_SUPPORT		0x14
+#define SDIOD_CCCR_DRIVER_STRENGTH	0x15
+#define SDIOD_CCCR_INTR_EXTN		0x16
+
+/* Broadcom extensions (corerev >= 1) */
+#define SDIOD_CCCR_BRCM_SEPINT		0xf2
 
 /* cccr_sdio_rev */
 #define SDIO_REV_SDIOID_MASK	0xf0	/* SDIO spec revision number */
@@ -134,6 +140,35 @@ typedef volatile struct {
 #define SDIO_SPEED_SHS		0x01	/* supports high-speed [clocking] mode (RO) */
 #define SDIO_SPEED_EHS		0x02	/* enable high-speed [clocking] mode (RW) */
 
+/* for setting bus speed in card: 0x13h */
+#define SDIO_BUS_SPEED_UHSISEL_M	BITFIELD_MASK(3)
+#define SDIO_BUS_SPEED_UHSISEL_S	1
+
+/* for getting bus speed cap in card: 0x14h */
+#define SDIO_BUS_SPEED_UHSICAP_M	BITFIELD_MASK(3)
+#define SDIO_BUS_SPEED_UHSICAP_S	0
+
+/* for getting driver type CAP in card: 0x15h */
+#define SDIO_BUS_DRVR_TYPE_CAP_M	BITFIELD_MASK(3)
+#define SDIO_BUS_DRVR_TYPE_CAP_S	0
+
+/* for setting driver type selection in card: 0x15h */
+#define SDIO_BUS_DRVR_TYPE_SEL_M	BITFIELD_MASK(2)
+#define SDIO_BUS_DRVR_TYPE_SEL_S	4
+
+/* for getting async int support in card: 0x16h */
+#define SDIO_BUS_ASYNCINT_CAP_M	BITFIELD_MASK(1)
+#define SDIO_BUS_ASYNCINT_CAP_S	0
+
+/* for setting async int selection in card: 0x16h */
+#define SDIO_BUS_ASYNCINT_SEL_M	BITFIELD_MASK(1)
+#define SDIO_BUS_ASYNCINT_SEL_S	1
+
+/* brcm sepint */
+#define SDIO_SEPINT_MASK	0x01	/* route sdpcmdev intr onto separate pad (chip-specific) */
+#define SDIO_SEPINT_OE		0x02	/* 1 asserts output enable for above pad */
+#define SDIO_SEPINT_ACT_HI	0x04	/* use active high interrupt level instead of active low */
+
 /* FBR structure for function 1-7, FBR addresses and register offsets */
 typedef volatile struct {
 	uint8	devctr;			/* device interface, CSA control */
@@ -162,7 +197,7 @@ typedef volatile struct {
 #define SDIOD_FBR_SIZE			0x100
 
 /* Macro to calculate FBR register base */
-#define SDIOD_FBR_BASE(n)		(n * 0x100)
+#define SDIOD_FBR_BASE(n)		((n) * 0x100)
 
 /* Function register offsets */
 #define SDIOD_FBR_DEVCTR		0x00	/* basic info for function */
@@ -282,13 +317,13 @@ typedef volatile struct {
 
 /* build SD_CMD_IO_RW_DIRECT Argument */
 #define SDIO_IO_RW_DIRECT_ARG(rw, raw, func, addr, data) \
-		(((rw & 1) << 31) | ((func & 0x7) << 28) | ((raw & 1) << 27) | \
-		 ((addr & 0x1FFFF) << 9) | (data & 0xFF))
+	((((rw) & 1) << 31) | (((func) & 0x7) << 28) | (((raw) & 1) << 27) | \
+	 (((addr) & 0x1FFFF) << 9) | ((data) & 0xFF))
 
 /* build SD_CMD_IO_RW_EXTENDED Argument */
 #define SDIO_IO_RW_EXTENDED_ARG(rw, blk, func, addr, inc_addr, count) \
-		(((rw & 1) << 31) | ((func & 0x7) << 28) | ((blk & 1) << 27) | \
-		 ((inc_addr & 1) << 26) | ((addr & 0x1FFFF) << 9) | (count & 0x1FF))
+	((((rw) & 1) << 31) | (((func) & 0x7) << 28) | (((blk) & 1) << 27) | \
+	 (((inc_addr) & 1) << 26) | (((addr) & 0x1FFFF) << 9) | ((count) & 0x1FF))
 
 /* SDIO response parameters */
 #define SD_RSP_NO_NONE			0
@@ -340,7 +375,9 @@ typedef volatile struct {
 #define SDIOH_CMD_3		3
 #define SDIOH_CMD_5		5
 #define SDIOH_CMD_7		7
+#define SDIOH_CMD_11		11
 #define SDIOH_CMD_15		15
+#define SDIOH_CMD_19		19
 #define SDIOH_CMD_52		52
 #define SDIOH_CMD_53		53
 #define SDIOH_CMD_59		59
@@ -368,6 +405,9 @@ typedef volatile struct {
 
 #define CMD5_OCR_M		BITFIELD_MASK(24)
 #define CMD5_OCR_S		0
+
+#define CMD5_S18R_M		BITFIELD_MASK(1)
+#define CMD5_S18R_S		24
 
 #define CMD7_RCA_M		BITFIELD_MASK(16)
 #define CMD7_RCA_S		16
@@ -407,6 +447,10 @@ typedef volatile struct {
  */
 #define RSP4_IO_OCR_M		BITFIELD_MASK(24) /* Bits [23:0]  - Card's OCR Bits [23:0] */
 #define RSP4_IO_OCR_S		0
+
+#define RSP4_S18A_M			BITFIELD_MASK(1) /* Bits [23:0]  - Card's OCR Bits [23:0] */
+#define RSP4_S18A_S			24
+
 #define RSP4_STUFF_M		BITFIELD_MASK(3)  /* Bits [26:24] - Stuff bits */
 #define RSP4_STUFF_S		24
 #define RSP4_MEM_PRESENT_M	BITFIELD_MASK(1)  /* Bit  27      - Memory present */
@@ -554,5 +598,9 @@ typedef volatile struct {
 
 #define SDIOH_XFER_TYPE_READ    SD_IO_OP_READ
 #define SDIOH_XFER_TYPE_WRITE   SD_IO_OP_WRITE
+
+/* command issue options */
+#define CMD_OPTION_DEFAULT	0
+#define CMD_OPTION_TUNING	1
 
 #endif /* _SDIO_H */

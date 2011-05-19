@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -18,14 +18,12 @@
  *      Notwithstanding the above, under no circumstances may you combine this
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
- * $Id: typedefs.h,v 1.85.34.1.16.4 2009/09/09 20:58:00 Exp $
+ * $Id: typedefs.h,v 1.103.2.1 2010-05-11 18:19:28 Exp $
  */
 
 
 #ifndef _TYPEDEFS_H_
 #define _TYPEDEFS_H_
-
-
 
 #ifdef SITE_TYPEDEFS
 
@@ -34,8 +32,6 @@
 #include "site_typedefs.h"
 
 #else
-
-
 
 
 
@@ -54,7 +50,6 @@
 
 #endif	
 
-
 #if defined(__x86_64__)
 #define TYPEDEF_UINTPTR
 typedef unsigned long long int uintptr;
@@ -63,26 +58,22 @@ typedef unsigned long long int uintptr;
 
 
 
-#if defined(TARGETOS_nucleus)
-
-#include <stddef.h>
-
-
-#define TYPEDEF_FLOAT_T
-#endif   
 
 #if defined(_NEED_SIZE_T_)
 typedef long unsigned int size_t;
 #endif
 
-#ifdef __DJGPP__
-typedef long unsigned int size_t;
-#endif 
 
 
 
 
+#if defined(__sparc__)
+#define TYPEDEF_ULONG
+#endif
 
+
+
+#if !defined(LINUX_HYBRID) || defined(LINUX_PORT)
 #define TYPEDEF_UINT
 #ifndef TARGETENV_android
 #define TYPEDEF_USHORT
@@ -93,7 +84,15 @@ typedef long unsigned int size_t;
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 19))
 #define TYPEDEF_BOOL
 #endif	
+
+#if (LINUX_VERSION_CODE == KERNEL_VERSION(2, 6, 18))
+#include <linux/compiler.h>
+#ifdef noinline_for_stack
+#define TYPEDEF_BOOL
+#endif
 #endif	
+#endif	
+#endif  
 
 
 
@@ -115,12 +114,15 @@ typedef long unsigned int size_t;
 
 #endif 
 
-#if !defined(__DJGPP__) && !defined(TARGETOS_nucleus)
+#if !defined(__DJGPP__)
 
 
 #if defined(__KERNEL__)
 
+
+#if !defined(LINUX_HYBRID) || defined(LINUX_PORT)
 #include <linux/types.h>	
+#endif 
 
 #else
 
@@ -204,19 +206,6 @@ typedef signed int	int32;
 typedef signed long long int64;
 #endif
 
-#ifndef TYPEDEF_CPLXSHORT
-typedef struct {
-	int16 x, y;
-} ComplexShort;
-#endif
-
-#ifndef TYPEDEF_CPLXINT
-typedef struct {
-	int32 x, y;
-} ComplexInt;
-#endif
-
-
 
 
 #ifndef TYPEDEF_FLOAT32
@@ -273,7 +262,7 @@ typedef float64 float_t;
 
 #if defined(__GNUC__)
 	#define BWL_COMPILER_GNU
-#elif __CC_ARM
+#elif defined(__CC_ARM) && __CC_ARM
 	#define BWL_COMPILER_ARMCC
 #else
 	#error "Unknown compiler!"
@@ -309,9 +298,6 @@ typedef float64 float_t;
 #undef TYPEDEF_FLOAT32
 #undef TYPEDEF_FLOAT64
 #undef TYPEDEF_FLOAT_T
-#undef TYPEDEF_CPLXSHORT
-#undef TYPEDEF_CPLXINT
-
 
 #endif 
 
@@ -320,5 +306,4 @@ typedef float64 float_t;
 
 
 #include <bcmdefs.h>
-
 #endif 

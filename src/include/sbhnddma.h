@@ -2,7 +2,7 @@
  * Generic Broadcom Home Networking Division (HND) DMA engine HW interface
  * This supports the following chips: BCM42xx, 44xx, 47xx .
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -22,7 +22,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: sbhnddma.h,v 13.11.250.5 2008/05/07 20:23:46 Exp $
+ * $Id: sbhnddma.h,v 13.20.2.3 2010-10-14 22:21:29 Exp $
  */
 
 
@@ -61,8 +61,10 @@ typedef volatile struct {
 } dma32dd_t;
 
 
-#define	D32MAXRINGSZ	4096
-#define	D32RINGALIGN	4096
+#define	D32RINGALIGN_BITS	12
+#define	D32MAXRINGSZ		(1 << D32RINGALIGN_BITS)
+#define	D32RINGALIGN		(1 << D32RINGALIGN_BITS)
+
 #define	D32MAXDD	(D32MAXRINGSZ / sizeof (dma32dd_t))
 
 
@@ -73,6 +75,8 @@ typedef volatile struct {
 #define	XC_PD		((uint32)1 << 11)	
 #define	XC_AE		((uint32)3 << 16)	
 #define	XC_AE_SHIFT	16
+#define XC_BL_MASK	0x001C0000			
+#define XC_BL_SHIFT	18
 
 
 #define	XP_LD_MASK	0xfff			
@@ -106,6 +110,8 @@ typedef volatile struct {
 #define	RC_PD		((uint32)1 << 11)	
 #define	RC_AE		((uint32)3 << 16)	
 #define	RC_AE_SHIFT	16
+#define RC_BL_MASK	0x001C0000			
+#define RC_BL_SHIFT	18
 
 
 #define	RP_LD_MASK	0xfff			
@@ -144,9 +150,10 @@ typedef volatile struct {
 #define	FA_SEL_RSP	0xf0000			
 
 
-#define	CTRL_BC_MASK	0x1fff			
+#define	CTRL_BC_MASK	0x00001fff		
 #define	CTRL_AE		((uint32)3 << 16)	
 #define	CTRL_AE_SHIFT	16
+#define	CTRL_PARITY	((uint32)3 << 18)	
 #define	CTRL_EOT	((uint32)1 << 28)	
 #define	CTRL_IOC	((uint32)1 << 29)	
 #define	CTRL_EOF	((uint32)1 << 30)	
@@ -188,9 +195,15 @@ typedef volatile struct {
 } dma64dd_t;
 
 
-#define	D64MAXRINGSZ	8192
-#define	D64RINGALIGN	8192
+#define D64RINGALIGN_BITS	13
+#define	D64MAXRINGSZ		(1 << D64RINGALIGN_BITS)
+#define	D64RINGALIGN		(1 << D64RINGALIGN_BITS)
+
 #define	D64MAXDD	(D64MAXRINGSZ / sizeof (dma64dd_t))
+
+
+#define D64_DEF_USBBURSTLEN		2
+#define D64_DEF_SDIOBURSTLEN	1
 
 
 #define	D64_XC_XE		0x00000001	
@@ -200,6 +213,8 @@ typedef volatile struct {
 #define	D64_XC_PD		0x00000800	
 #define	D64_XC_AE		0x00030000	
 #define	D64_XC_AE_SHIFT		16
+#define D64_XC_BL_MASK	0x001C0000	
+#define D64_XC_BL_SHIFT		18
 
 
 #define	D64_XP_LD_MASK		0x00000fff	
@@ -214,7 +229,7 @@ typedef volatile struct {
 #define	D64_XS0_XS_STOPPED	0x30000000	
 #define	D64_XS0_XS_SUSP		0x40000000	
 
-#define	D64_XS1_AD_MASK		0x0001ffff	
+#define	D64_XS1_AD_MASK		0x00001fff	
 #define	D64_XS1_XE_MASK		0xf0000000     	
 #define	D64_XS1_XE_SHIFT		28
 #define	D64_XS1_XE_NOERR	0x00000000	
@@ -234,6 +249,15 @@ typedef volatile struct {
 #define	D64_RC_PD		0x00000800	
 #define	D64_RC_AE		0x00030000	
 #define	D64_RC_AE_SHIFT		16
+#define D64_RC_BL_MASK	0x001C0000	
+#define D64_RC_BL_SHIFT		18
+
+
+#define DMA_CTRL_PEN		(1 << 0)	
+#define DMA_CTRL_ROC		(1 << 1)	
+#define DMA_CTRL_RXMULTI	(1 << 2)	
+#define DMA_CTRL_UNFRAMED	(1 << 3)	
+#define DMA_CTRL_USB_BOUNDRY4KB_WAR (1 << 4)
 
 
 #define	D64_RP_LD_MASK		0x00000fff	
@@ -274,6 +298,7 @@ typedef volatile struct {
 #define	D64_FA_SEL_RSP		0xf0000		
 
 
+#define D64_CTRL_COREFLAGS	0x0ff00000	
 #define	D64_CTRL1_EOT		((uint32)1 << 28)	
 #define	D64_CTRL1_IOC		((uint32)1 << 29)	
 #define	D64_CTRL1_EOF		((uint32)1 << 30)	
@@ -288,5 +313,15 @@ typedef volatile struct {
 
 #define	D64_CTRL_CORE_MASK	0x0ff00000
 
+#define D64_RX_FRM_STS_LEN	0x0000ffff	
+#define D64_RX_FRM_STS_OVFL	0x00800000	
+#define D64_RX_FRM_STS_DSCRCNT	0x0f000000	
+#define D64_RX_FRM_STS_DATATYPE	0xf0000000	
+
+
+typedef volatile struct {
+	uint16 len;
+	uint16 flags;
+} dma_rxh_t;
 
 #endif	

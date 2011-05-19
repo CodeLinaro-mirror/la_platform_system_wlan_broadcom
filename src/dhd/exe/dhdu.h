@@ -1,7 +1,7 @@
 /*
  * Common code for dhd utility, hacked from wl utility
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: dhdu.h,v 1.3.10.2.28.1 2008/10/25 00:31:00 Exp $
+ * $Id: dhdu.h,v 1.7 2009-05-22 19:23:29 Exp $
  */
 
 #ifndef _dhdu_h_
@@ -47,6 +47,10 @@ extern void dhd_printint(int val);
 /* check driver version */
 extern int dhd_check(void *dhd);
 
+/* utility functions */
+struct ipv4_addr;
+int dhd_ether_atoe(const char *a, struct ether_addr *n);
+int dhd_atoip(const char *a, struct ipv4_addr *n);
 /* useful macros */
 #define ARRAYSIZE(a)  (sizeof(a)/sizeof(a[0]))
 

@@ -1,7 +1,7 @@
 /*
  * Broadcom AMBA Interconnect definitions.
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -21,7 +21,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: aidmp.h,v 13.2.10.1 2008/05/07 20:32:12 Exp $
+ * $Id: aidmp.h,v 13.4.14.1 2010-03-09 18:40:06 Exp $
  */
 
 
@@ -303,14 +303,19 @@ typedef volatile struct _aidmp {
 #define	AI_OOBDEXTWIDTH		0x360
 #define	AI_OOBDINWIDTH		0x364
 #define	AI_OOBDOUTWIDTH		0x368
+
+
 #define	AI_IOCTRLSET		0x400
 #define	AI_IOCTRLCLEAR		0x404
 #define	AI_IOCTRL		0x408
 #define	AI_IOSTATUS		0x500
-#define	AI_IOCTRLWIDTH		0x700
-#define	AI_IOSTATUSWIDTH	0x704
 #define	AI_RESETCTRL		0x800
 #define	AI_RESETSTATUS		0x804
+
+
+#define	AI_IOCTRLWIDTH		0x700
+#define	AI_IOSTATUSWIDTH	0x704
+
 #define	AI_RESETREADID		0x808
 #define	AI_RESETWRITEID		0x80c
 #define	AI_ERRLOGCTRL		0xa00
@@ -364,5 +369,9 @@ typedef volatile struct _aidmp {
 #define	AICFG_TO		0x00000004
 #define	AICFG_ERRL		0x00000002
 #define	AICFG_RST		0x00000001
+
+
+#define OOB_SEL_OUTEN_B_5	15
+#define OOB_SEL_OUTEN_B_6	23
 
 #endif	

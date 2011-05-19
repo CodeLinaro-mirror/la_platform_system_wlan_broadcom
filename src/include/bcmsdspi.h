@@ -1,7 +1,7 @@
 /*
  * SD-SPI Protocol Conversion - BCMSDH->SPI Translation Layer
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -21,8 +21,10 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: bcmsdspi.h,v 13.8.10.2 2008/06/30 21:09:40 Exp $
+ * $Id: bcmsdspi.h,v 13.11.86.1 2010-11-15 18:14:56 Exp $
  */
+#ifndef	_BCM_SD_SPI_H
+#define	_BCM_SD_SPI_H
 
 /* global msglevel for debug messages - bitvals come from sdiovar.h */
 
@@ -129,3 +131,5 @@ extern void spi_unlock(sdioh_info_t *sd);
 /* Allocate/init/free per-OS private data */
 extern int spi_osinit(sdioh_info_t *sd);
 extern void spi_osfree(sdioh_info_t *sd);
+
+#endif /* _BCM_SD_SPI_H */

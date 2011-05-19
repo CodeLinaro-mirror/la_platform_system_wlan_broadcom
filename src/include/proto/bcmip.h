@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -21,7 +21,7 @@
  *
  * Fundamental constants relating to IP Protocol
  *
- * $Id: bcmip.h,v 9.16.230.2 2008/11/10 21:39:35 Exp $
+ * $Id: bcmip.h,v 9.19 2009-11-10 20:08:33 Exp $
  */
 
 
@@ -144,12 +144,9 @@ BWL_PRE_PACKED_STRUCT struct ipv4_hdr {
 #define IPV6_ADDR_LEN		16	
 
 
-#ifndef IP_TOS
-#define IP_TOS(ip_body) \
+#define IP_TOS46(ip_body) \
 	(IP_VER(ip_body) == IP_VER_4 ? IPV4_TOS(ip_body) : \
 	 IP_VER(ip_body) == IP_VER_6 ? IPV6_TRAFFIC_CLASS(ip_body) : 0)
-#endif
-
 
 
 #include <packed_section_end.h>

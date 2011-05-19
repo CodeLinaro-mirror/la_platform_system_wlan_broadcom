@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -19,7 +19,7 @@
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
  *
- * $Id: epivers.h.in,v 13.25 2005/10/28 18:35:33 Exp $
+ * $Id: epivers.h.in,v 13.32.4.1 2010-09-17 00:39:18 Exp $
  *
 */
 
@@ -27,22 +27,23 @@
 #ifndef _epivers_h_
 #define _epivers_h_
 
-#define	EPI_MAJOR_VERSION	4
+#define	EPI_MAJOR_VERSION	5
 
-#define	EPI_MINOR_VERSION	217
+#define	EPI_MINOR_VERSION	90
 
-#define	EPI_RC_NUMBER		58
+#define	EPI_RC_NUMBER		125
 
-#define	EPI_INCREMENTAL_NUMBER	0
+#define	EPI_INCREMENTAL_NUMBER	14
 
 #define	EPI_BUILD_NUMBER	0
 
-#define	EPI_VERSION		4, 217, 58, 0
+#define	EPI_VERSION		5, 90, 125, 14
 
-#define	EPI_VERSION_NUM		0x04d93a00
+#define	EPI_VERSION_NUM		0x055a7d0e
+
+#define EPI_VERSION_DEV		5.90.125
 
 
-#define	EPI_VERSION_STR		"4.217.58.0"
-#define	EPI_ROUTER_VERSION_STR	"4.217.58.0"
+#define	EPI_VERSION_STR		"5.90.125.14"
 
 #endif 

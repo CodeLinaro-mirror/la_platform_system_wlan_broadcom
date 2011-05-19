@@ -1,7 +1,7 @@
 /*
  * Description.
  *
- * Copyright (C) 1999-2009, Broadcom Corporation
+ * Copyright (C) 1999-2011, Broadcom Corporation
  * 
  *         Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -20,7 +20,7 @@
  *      Notwithstanding the above, under no circumstances may you combine this
  * software in any way with any other Broadcom software provided under a license
  * other than the GPL, without Broadcom's express prior written consent.
- * $Id: miniopt.c,v 1.1.4.3 2009/01/14 23:45:48 Exp $
+ * $Id: miniopt.c,v 1.8 2009-09-21 16:10:13 Exp $
  */
 
 /* ---- Include Files ---------------------------------------------------- */
@@ -29,7 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "miniopt.h"
+#include <miniopt.h>
 
 
 /* ---- Public Variables ------------------------------------------------- */
@@ -62,7 +62,7 @@ int
 miniopt(miniopt_t *t, char **argv)
 {
 	int keylen;
-	char *p, *eq, *valstr, *endptr;
+	char *p, *eq, *valstr, *endptr = NULL;
 	int err = 0;
 
 	t->consumed = 0;
