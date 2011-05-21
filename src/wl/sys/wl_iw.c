@@ -763,7 +763,6 @@ exit:
 	return error;
 }
 
-#ifdef CONFIG_MACH_MAHIMAHI
 static int
 wl_iw_set_power_mode(
 	struct net_device *dev,
@@ -825,7 +824,6 @@ wl_iw_set_power_mode(
 
 	return error;
 }
-#endif 
 
 
 bool btcoex_is_sco_active(struct net_device *dev)
@@ -960,7 +958,6 @@ static int set_btc_esco_params(struct net_device *dev, bool trump_sco)
 #endif 
 
 
-#ifdef CONFIG_MACH_MAHIMAHI
 static int
 wl_iw_get_power_mode(
 	struct net_device *dev,
@@ -989,7 +986,6 @@ wl_iw_get_power_mode(
 	wrqu->data.length = p - extra + 1;
 	return error;
 }
-#endif 
 
 static int
 wl_iw_set_btcoex_dhcp(
@@ -1001,10 +997,6 @@ wl_iw_set_btcoex_dhcp(
 {
 	int error = 0;
 	char *p = extra;
-#ifndef CONFIG_MACH_MAHIMAHI
-	static int  pm = PM_FAST;
-	int  pm_local = PM_OFF;
-#endif
 	char powermode_val = 0;
 	char buf_reg66va_dhcp_on[8] = { 66, 00, 00, 00, 0x10, 0x27, 0x00, 0x00 };
 	char buf_reg41va_dhcp_on[8] = { 41, 00, 00, 00, 0x33, 0x00, 0x00, 0x00 };
@@ -1021,11 +1013,7 @@ wl_iw_set_btcoex_dhcp(
 #endif 
 
 	
-#ifdef  CONFIG_MACH_MAHIMAHI
 	strncpy((char *)&powermode_val, extra + strlen("BTCOEXMODE") +1, 1);
-#else
-	strncpy((char *)&powermode_val, extra + strlen("POWERMODE") +1, 1);
-#endif
 
 	if (strnicmp((char *)&powermode_val, "1", strlen("1")) == 0) {
 
@@ -1033,9 +1021,6 @@ wl_iw_set_btcoex_dhcp(
 
 		
 		if ((saved_status == FALSE) &&
-#ifndef CONFIG_MACH_MAHIMAHI
-			(!dev_wlc_ioctl(dev, WLC_GET_PM, &pm, sizeof(pm))) &&
-#endif
 			(!dev_wlc_intvar_get_reg(dev, "btc_params", 66,  &saved_reg66)) &&
 			(!dev_wlc_intvar_get_reg(dev, "btc_params", 41,  &saved_reg41)) &&
 			(!dev_wlc_intvar_get_reg(dev, "btc_params", 68,  &saved_reg68)))   {
@@ -1044,9 +1029,6 @@ wl_iw_set_btcoex_dhcp(
 					saved_reg66, saved_reg41, saved_reg68));
 
 				
-#ifndef CONFIG_MACH_MAHIMAHI
-				dev_wlc_ioctl(dev, WLC_SET_PM, &pm_local, sizeof(pm_local));
-#endif
 
 				
 #ifdef COEX_DHCP
@@ -1078,17 +1060,10 @@ wl_iw_set_btcoex_dhcp(
 			WL_ERROR(("%s was called w/o DHCP OFF. Continue\n", __FUNCTION__));
 		}
 	}
-#ifdef  CONFIG_MACH_MAHIMAHI
 	else if (strnicmp((char *)&powermode_val, "2", strlen("2")) == 0) {
-#else
-	else if (strnicmp((char *)&powermode_val, "0", strlen("0")) == 0) {
-#endif
 
 
 		
-#ifndef CONFIG_MACH_MAHIMAHI
-		dev_wlc_ioctl(dev, WLC_SET_PM, &pm, sizeof(pm));
-#endif
 
 #ifdef COEX_DHCP
 		
@@ -7393,17 +7368,12 @@ wl_iw_set_priv(
 	    else if (strnicmp(extra, CSCAN_COMMAND, strlen(CSCAN_COMMAND)) == 0)
 			ret = wl_iw_set_cscan(dev, info, (union iwreq_data *)dwrq, extra);
 #endif 
-#ifdef CONFIG_MACH_MAHIMAHI
 	    else if (strnicmp(extra, "POWERMODE", strlen("POWERMODE")) == 0)
 			ret = wl_iw_set_power_mode(dev, info, (union iwreq_data *)dwrq, extra);
 	    else if (strnicmp(extra, "BTCOEXMODE", strlen("BTCOEXMODE")) == 0)
 			ret = wl_iw_set_btcoex_dhcp(dev, info, (union iwreq_data *)dwrq, extra);
 	    else if (strnicmp(extra, "GETPOWER", strlen("GETPOWER")) == 0)
 			ret = wl_iw_get_power_mode(dev, info, (union iwreq_data *)dwrq, extra);
-#else
-	    else if (strnicmp(extra, "POWERMODE", strlen("POWERMODE")) == 0)
-			ret = wl_iw_set_btcoex_dhcp(dev, info, (union iwreq_data *)dwrq, extra);
-#endif
 #ifdef SOFTAP
 	    else if (strnicmp(extra, "ASCII_CMD", strlen("ASCII_CMD")) == 0) {
 	        
