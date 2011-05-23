@@ -262,8 +262,15 @@ ifneq ($(findstring -nexus-,-$(TARGET)-),)
 DFLAGS += -Dlinux
 DFLAGS += -DOEM_ANDROID
 DFLAGS += -DBCMDBG
+ifeq ($(CONFIG_MACH_OMAP4_PANDA),y)
+$(warning : panda board specific**)
+DFLAGS += -DCUSTOM_OOB_GPIO_NUM=135
+DFLAGS += -DCUSTOMER_HW3
+else
+DFLAGS += -DCUSTOMER_HW2
 DFLAGS += -DDHD_USE_STATIC_BUF
 DFLAGS += -DCUSTOM_OOB_GPIO_NUM=299
+endif
 DFLAGS += -DOOB_INTR_ONLY
 DFLAGS += -DMMC_SDIO_ABORT
 DFLAGS += -DCONFIG_FIRST_SCAN
@@ -278,11 +285,14 @@ $(warning : extra defintion for Android Gingerbread **)
 DFLAGS += -DHW_OOB
 #DFLAGS += -DCSCAN
 endif
+ifeq ("$(LINUX_MINOR)", "39")
+DFLAGS += -DHW_OOB
+endif
 CFILES += dhd_sdio.c bcmsdh_sdmmc.c bcmsdh.c bcmsdh_linux.c bcmsdh_sdmmc_linux.c
 
 ifneq ($(findstring -cfg80211-,-$(TARGET)-),)
 ifndef COMPAT_WIRELESS
-ifneq ("$(LINUX_MINOR)", "38")
+ifneq ("$(LINUX_MINOR)", "39")
 DFLAGS += -DANDROID_WIRELESS_PATCH
 COMPAT_WIRELESS=/projects/hnd/tools/linuxwireless/compat-wireless
 export COMPAT_WIRELESS
@@ -295,6 +305,7 @@ CFILES += wl_cfg80211.c
 DFLAGS += -DWL_CFG80211
 DFLAGS += -DWLP2P
 CFILES += wl_cfgp2p.c
+CFILES += bcmwifi.c
 endif
 
 else

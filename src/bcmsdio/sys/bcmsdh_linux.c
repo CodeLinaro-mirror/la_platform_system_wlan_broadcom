@@ -637,7 +637,7 @@ int bcmsdh_register_oob_intr(void * dhdp)
 		if (error)
 			return -ENODEV;
 
-		set_irq_wake(sdhcinfo->oob_irq, 1);
+		enable_irq_wake(sdhcinfo->oob_irq);
 		sdhcinfo->oob_irq_registered = TRUE;
 	}
 
@@ -650,9 +650,9 @@ void bcmsdh_set_irq(int flag)
 		SDLX_MSG(("%s Flag = %d", __FUNCTION__, flag));
 		if (flag) {
 			enable_irq(sdhcinfo->oob_irq);
-			set_irq_wake(sdhcinfo->oob_irq, 1);
+			enable_irq_wake(sdhcinfo->oob_irq);
 		} else {
-			set_irq_wake(sdhcinfo->oob_irq, 0);
+			disable_irq_wake(sdhcinfo->oob_irq);
 			disable_irq(sdhcinfo->oob_irq);
 		}
 	}
@@ -663,7 +663,7 @@ void bcmsdh_unregister_oob_intr(void)
 	SDLX_MSG(("%s: Enter\n", __FUNCTION__));
 
 	if (sdhcinfo->oob_irq_registered == TRUE) {
-		set_irq_wake(sdhcinfo->oob_irq, 0);
+		disable_irq_wake(sdhcinfo->oob_irq);
 		disable_irq(sdhcinfo->oob_irq);	/* just in case.. */
 		free_irq(sdhcinfo->oob_irq, NULL);
 		sdhcinfo->oob_irq_registered = FALSE;
